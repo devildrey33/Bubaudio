@@ -5,10 +5,6 @@ const LEVELS = [
     { key: "bass",      label: "Graves" },
     { key: "mid",       label: "Medios" },
     { key: "treble",    label: "Agudos" },
-    // Detector de transitorios original
-    { key: "beat",      label: "▼ Graves" },
-    { key: "midBeat",   label: "▼ Medios" },
-    { key: "trebleBeat",label: "▼ Agudos" },
     // Picos
     { key: "bassPeak",  label: "▲ Graves" },
     { key: "midPeak",   label: "▲ Medios" },

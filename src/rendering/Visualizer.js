@@ -63,7 +63,7 @@ export default class Visualizer {
     #mousePrevious = new THREE.Vector2(0.5, 0.5);
     #mouseDelta = new THREE.Vector2();
 
-    #wheel = 0;
+//    #wheel = 0;
 
 //    #mouseLeft = 0;
     #mouseMiddle = 0;
@@ -267,6 +267,7 @@ export default class Visualizer {
             case 3: this.#mouseButton4 = 1; break;
             case 4: this.#mouseButton5 = 1; break;
         }
+//        console.log("md " + event.button);
     };    
 
     #onMouseUp = (event) => {
@@ -277,6 +278,8 @@ export default class Visualizer {
             case 3: this.#mouseButton4 = 0; break;
             case 4: this.#mouseButton5 = 0; break;
         }
+  //      console.log("mu " + event.button);
+
     };    
 
 /*    #onWheel = (event) => {
@@ -290,7 +293,6 @@ export default class Visualizer {
      * hay uno activo ni ofrece una operación de parada.
      */
     start() {
-
         requestAnimationFrame(
             this.#animate.bind(this)
         );

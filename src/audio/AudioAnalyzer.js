@@ -105,10 +105,6 @@ export default class AudioAnalyzer {
     #bassPeak   = 0;
     #midPeak    = 0;
     #treblePeak = 0;
-    // Beats / eventos
-    #beat       = 0;
-    #midBeat    = 0;
-    #trebleBeat = 0;
 
     // Referencias lentas usadas para medir subidas, no el volumen absoluto.
     #bassBaseline   = 0;
@@ -133,6 +129,7 @@ export default class AudioAnalyzer {
     #snareEnv = 0;
     #voiceEnv = 0;
     #hihatEnv = 0;
+
 
     // =========================================================================
     // Picos transitorios musicales
@@ -164,14 +161,6 @@ export default class AudioAnalyzer {
     #lastBeatTime = 0;
     // Duración media del beat en milisegundos.
     #beatInterval = 500;    
-    // Impide interpretar la primera muestra como una subida desde cero.
-    #hasTransientBaseline = false;
-
-    // Cada detector solo produce un pulso mientras la señal permanezca por
-    // encima del umbral; se rearma cuando la subida se relaja.
-    #bassTransientArmed   = true;
-    #midTransientArmed    = true;
-    #trebleTransientArmed = true;
 
     // URL temporal asociada al Blob del archivo actualmente cargado.
     #blobUrl = null;
@@ -212,7 +201,7 @@ export default class AudioAnalyzer {
         this.#timeData = new Uint8Array(fftSize / 2);
 
         this.#fftHistory = new Uint8Array(
-          this.#fftData.length * this.#fftHistoryHeight
+            this.#fftData.length * this.#fftHistoryHeight
         );
     }
 
@@ -381,7 +370,6 @@ export default class AudioAnalyzer {
         const treble = this.#averageBand(AudioAnalyzer.TREBLE_MIN, AudioAnalyzer.TREBLE_MAX);
         const volume = this.#computeVolume();
 
-
         // ---------------------------------------------------------
         // Bandas musicales específicas
         // ---------------------------------------------------------
@@ -397,11 +385,17 @@ export default class AudioAnalyzer {
         // Attack rápido para capturar golpes.
         // Release lento para estabilizar la señal.
         // ---------------------------------------------------------
-const previousKickEnv = this.#kickEnv;
+        const previousKickEnv   = this.#kickEnv;
+        const previousSnareEnv  = this.#snareEnv;
+        const previousVoiceEnv  = this.#voiceEnv;
+        const previousHihatEnv  = this.#hihatEnv;
+
         this.#kickEnv = this.#envelope(this.#kickEnv, kick, 0.65, 0.04);
         this.#snareEnv = this.#envelope(this.#snareEnv, snare, 0.65, 0.04);
         this.#voiceEnv = this.#envelope(this.#voiceEnv, voice, 0.65, 0.04);
         this.#hihatEnv = this.#envelope(this.#hihatEnv, hihat, 0.65, 0.04);        
+
+
 
         // Suavizado exponencial: cada nivel retiene el 80% del valor anterior
         // y añade el 20% de la muestra nueva. Así se reducen vibraciones en UI
@@ -410,23 +404,11 @@ const previousKickEnv = this.#kickEnv;
         this.#mid += (mid - this.#mid) * AudioAnalyzer.SMOOTHING;
         this.#treble += (treble - this.#treble) * AudioAnalyzer.SMOOTHING;
         this.#volume += (volume - this.#volume) * AudioAnalyzer.SMOOTHING;
-        // ---------------------------------------------------------
-        // Peak Hold
-        //
-        // Conserva el valor máximo reciente y lo deja caer de forma
-        // gradual para crear indicadores tipo VU Meter.
-        // ---------------------------------------------------------
-        this.#bassPeak   = Math.max(bass,   this.#bassPeak   * 0.98);
-        this.#midPeak    = Math.max(mid,    this.#midPeak    * 0.98);
-        this.#treblePeak = Math.max(treble, this.#treblePeak * 0.98);
 
-        // La referencia lenta permite detectar cambios respecto al nivel
-        // reciente: una banda alta pero estable deja de producir pulsos.
-        if (!this.#hasTransientBaseline) {
+        if (this.#bassBaseline === 0 && this.#midBaseline === 0 && this.#trebleBaseline === 0) {
             this.#bassBaseline = bass;
             this.#midBaseline = mid;
             this.#trebleBaseline = treble;
-            this.#hasTransientBaseline = true;
         }
 
         // ---------------------------------------------------------
@@ -440,66 +422,7 @@ const previousKickEnv = this.#kickEnv;
 
         // Solo interesan subidas; las bajadas se usan para permitir que el
         // detector vuelva a armarse.
-        const bassChange   = Math.max(0, bass   - this.#bassBaseline);
-        const midChange    = Math.max(0, mid    - this.#midBaseline);
-        const trebleChange = Math.max(0, treble - this.#trebleBaseline);
-
-        // El umbral es el mayor entre un suelo absoluto de ruido y una fracción
-        // del nivel habitual. Por eso no hay un corte fijo de "50%" para todos
-        // los fragmentos musicales.
-        const bassThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#bassBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-        const midThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#midBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-        const trebleThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#trebleBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-
-        // Histéresis: tras un pulso, no se permite otro hasta que el exceso
-        // caiga claramente por debajo del umbral completo.
-        if (bassChange < bassThreshold * AudioAnalyzer.TRANSIENT_REARM_RATIO) {
-            this.#bassTransientArmed = true;
-        }
-
-        if (midChange < midThreshold * AudioAnalyzer.TRANSIENT_REARM_RATIO) {
-            this.#midTransientArmed = true;
-        }
-
-        if (trebleChange < trebleThreshold * AudioAnalyzer.TRANSIENT_REARM_RATIO) {
-            this.#trebleTransientArmed = true;
-        }
-
         
-        // Cada banda genera su propio pulso para poder reaccionar por separado.
-        if (this.#bassTransientArmed && bassChange > bassThreshold) {
-            const strength = this.#transientStrength(bassChange, bassThreshold);
-            this.#beat = Math.max(this.#beat, strength);
-//            console.log("BASS BEAT");
-            this.#bassTransientArmed = false;
-        }
-
-        if (this.#midTransientArmed && midChange > midThreshold) {
-            const strength = this.#transientStrength(midChange, midThreshold);
-            this.#midBeat = Math.max(this.#midBeat, strength);
-            this.#midTransientArmed = false;
-        }
-
-        if (this.#trebleTransientArmed && trebleChange > trebleThreshold) {
-            const strength = this.#transientStrength(trebleChange, trebleThreshold);
-            this.#trebleBeat = Math.max(this.#trebleBeat, strength);
-            this.#trebleTransientArmed = false;
-        }
-
-        // La referencia sigue la señal despacio: así se adapta a canciones
-        // más suaves o más fuertes, pero no absorbe de inmediato cada subida.
-        this.#bassBaseline   += (bass - this.#bassBaseline)     * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        this.#midBaseline    += (mid - this.#midBaseline)       * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        this.#trebleBaseline += (treble - this.#trebleBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
 
         if (this.#beatInterval > 0) {
             this.#beatPhase = ((now - this.#lastBeatTime) / this.#beatInterval);
@@ -510,20 +433,64 @@ const previousKickEnv = this.#kickEnv;
         //
         // Detecta aumentos rápidos respecto a la envolvente.
         // ---------------------------------------------------------
-//        const kickTransient = Math.max(0, kick - this.#kickEnv);
-        const kickTransient  = Math.max(0, kick - previousKickEnv);
-        const snareTransient = Math.max(0, snare - this.#snareEnv);
-        const voiceTransient = Math.max(0, voice - this.#voiceEnv);
-        const hihatTransient = Math.max(0, hihat - this.#hihatEnv);
+        //        const kickTransient = Math.max(0, kick - this.#kickEnv);
+        // ---------------------------------------------------------
+        const bassChange   = Math.max(0, bass   - this.#bassBaseline);
+        const midChange    = Math.max(0, mid    - this.#midBaseline);
+        const trebleChange = Math.max(0, treble - this.#trebleBaseline);
 
-        /*if (kickTransient > 0.03 && now - this.#lastBeatTime > 250) {
-            console.log("BPM HIT", kickTransient.toFixed(3));
-            this.#registerBeat(now);
-        } */       
-       
+        const bassThreshold = Math.max(
+            AudioAnalyzer.TRANSIENT_MIN_DELTA,
+            this.#bassBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
+        );
+
+        const midThreshold = Math.max(
+            AudioAnalyzer.TRANSIENT_MIN_DELTA,
+            this.#midBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
+        );
+
+        const trebleThreshold = Math.max(
+            AudioAnalyzer.TRANSIENT_MIN_DELTA,
+            this.#trebleBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
+        );
+                
+        // Peaks de bandas basados en baseline adaptativo
+        // ---------------------------------------------------------
+
+        const bassPeakSignal = Math.max(0.0, bassChange - bassThreshold);
+        const midPeakSignal = Math.max(0.0, midChange - midThreshold);
+        const treblePeakSignal = Math.max(0.0, trebleChange - trebleThreshold);
+        const bassPeakValue = Math.min(1.0, bassPeakSignal / bassThreshold);
+        const midPeakValue = Math.min(1.0, midPeakSignal / midThreshold);
+        const treblePeakValue = Math.min(1.0, treblePeakSignal / trebleThreshold);
+        
+/*const bassPeakValue =    Math.min(1.0, bassPeakSignal * 4.0);
+const midPeakValue =    Math.min(1.0, midPeakSignal * 4.0);
+const treblePeakValue =    Math.min(1.0, treblePeakSignal * 4.0);       */
+
+        this.#bassBaseline += (bass - this.#bassBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
+        this.#midBaseline += (mid - this.#midBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
+        this.#trebleBaseline += (treble - this.#trebleBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
+        // ---------------------------------------------------------
+        // Transitorios musicales
+        // ---------------------------------------------------------
+
+        const kickTransient = Math.max(0, kick - previousKickEnv);
+        const snareTransient = Math.max(0, snare - previousSnareEnv);
+        const voiceTransient = Math.max(0, voice - previousVoiceEnv);
+        const hihatTransient = Math.max(0, hihat - previousHihatEnv);
+
         // ---------------------------------------------------------
         // Peaks para shaders
         // ---------------------------------------------------------
+
+        this.#bassPeak = Math.max(bassPeakValue, this.#bassPeak * 0.90);
+        this.#midPeak = Math.max(midPeakValue, this.#midPeak * 0.90);
+        this.#treblePeak = Math.max(treblePeakValue, this.#treblePeak * 0.90);
+        this.#kickPeak = Math.max(kickTransient, this.#kickPeak * 0.90);
+        this.#snarePeak = Math.max(snareTransient, this.#snarePeak * 0.90);
+        this.#voicePeak = Math.max(voiceTransient, this.#voicePeak * 0.90);
+        this.#hihatPeak = Math.max(hihatTransient, this.#hihatPeak * 0.90);
 
         this.#kickPeak = Math.max(kickTransient, this.#kickPeak * 0.90);
         this.#snarePeak = Math.max(snareTransient, this.#snarePeak * 0.90);
@@ -531,10 +498,6 @@ const previousKickEnv = this.#kickEnv;
         this.#hihatPeak = Math.max(hihatTransient, this.#hihatPeak * 0.90);
 
 
-        // Atenúa los pulsos en cada frame hasta que regresan a cero.
-        this.#beat *= 0.92;
-        this.#midBeat *= 0.92;
-        this.#trebleBeat *= 0.92;
     }
 
     /**
@@ -839,12 +802,7 @@ const previousKickEnv = this.#kickEnv;
     get treble()                {        return this.#treble;    }
     /** Promedio normalizado de todo el espectro de frecuencias. */
     get volume()                {        return this.#volume;    }
-    /** Envolvente decreciente del último transitorio detectado en graves. */
-    get beat()                  {        return this.#beat;    }
-    /** Envolvente decreciente del último transitorio detectado en medios. */
-    get midBeat()               {        return this.#midBeat;    }
-    /** Envolvente decreciente del último transitorio detectado en agudos. */
-    get trebleBeat()            {        return this.#trebleBeat;    }
+
     //  Buffer de frecuencia actual. Se reutiliza cada frame para evitar
     //  reservar memoria; quien lo lea no debe conservarlo como una instantánea.
     get spectrum()              {        return this.#fftData;    }
