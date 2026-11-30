@@ -1,6 +1,6 @@
 import shaderData from "./shaders";
 
-import { getCurrentWindow }     from "@tauri-apps/api/window";
+import { getCurrentWindow, LogicalPosition, LogicalSize } from "@tauri-apps/api/window";
 
 import AudioAnalyzer            from "./audio/AudioAnalyzer.js";
 import Visualizer               from "./rendering/Visualizer.js";
@@ -14,6 +14,7 @@ import RandomListTooltip        from "./ui/RandomListTooltip.js";
 import LibraryScanProgressPanel from "./ui/LibraryScanProgressPanel.js";
 import OptionsPanel             from "./ui/OptionsPanel.js";
 import PanelResizeController    from "./ui/PanelResizeController.js";
+import PanelPinController       from "./ui/PanelPinController.js";
 
 import PlayerSettings           from "./settings/PlayerSettings.js";
 
@@ -73,6 +74,9 @@ export default class Application {
     // rápidos no se ejecuten concurrentemente.
     #fullscreenToggleQueue = Promise.resolve();
 
+    // Temporizador del guardado diferido del estado de la ventana.
+    #windowStateSaveTimer = null;
+
     // Permite activar o desactivar el panel de diagnóstico de audio.
     #debugMode = true;
 
@@ -98,6 +102,8 @@ export default class Application {
         this.optionsPanel               = null;
         this.libraryPanelResizer        = null;
         this.queuePanelResizer          = null;
+        this.libraryPinController       = null;
+        this.queuePinController         = null;
     }
 
 
@@ -126,7 +132,10 @@ export default class Application {
         // el documento antes de crear componentes visuales.
         this.settings.load();
         document.documentElement.dataset.theme = this.settings.theme;
-//        this.settings.reset();
+        //        this.settings.reset();
+
+        await this.#restoreWindowState();
+        this.#setupWindowPersistence();
 
         this.libraryPanelResizer = new PanelResizeController({
             panelId: "library-panel",
@@ -147,6 +156,24 @@ export default class Application {
             anchor: "left",
             minWidth: 280,
             maxWidth: 650
+        });
+
+        // El botón de fijar del encabezado mantiene el panel visible sin
+        // necesidad de mantener el ratón sobre su área de activación. El
+        // estado se restaura desde los ajustes y se persiste en cada cambio.
+        this.libraryPinController = new PanelPinController({
+            panelId: "library-panel",
+            buttonId: "library-pin-button",
+            label: "biblioteca",
+            pinned: this.settings.libraryPanelPinned,
+            onChange: pinned => { this.settings.libraryPanelPinned = pinned; }
+        });
+        this.queuePinController = new PanelPinController({
+            panelId: "queue-panel",
+            buttonId: "queue-pin-button",
+            label: "cola",
+            pinned: this.settings.queuePanelPinned,
+            onChange: pinned => { this.settings.queuePanelPinned = pinned; }
         });
 
         this.library = new LibraryIndexer();
@@ -519,6 +546,107 @@ export default class Application {
         });
     }
 
+
+    /**
+     * Restaura la posición y el tamaño de la ventana guardados en los ajustes.
+     * No hace nada si no hay estado guardado; los errores se registran y se
+     * absorben para no impedir la inicialización.
+     *
+     * @returns {Promise<void>}
+     * @private
+     */
+    async #restoreWindowState() {
+        const state = this.settings.windowState;
+        if (!state) {
+            return;
+        }
+
+        try {
+            const appWindow = getCurrentWindow();
+            await appWindow.setPosition(new LogicalPosition(state.x, state.y));
+            await appWindow.setSize(new LogicalSize(state.width, state.height));
+        }
+        catch (error) {
+            console.error("No se pudo restaurar el estado de la ventana", error);
+        }
+    }
+
+    /**
+     * Guarda la posición y el tamaño actuales de la ventana en los ajustes.
+     * Los valores se almacenan en píxeles lógicos para restablecerlos de forma
+     * consistente en pantallas con distintos escalados. No guarda nada si la
+     * ventana está en pantalla completa.
+     *
+     * @returns {Promise<void>}
+     * @private
+     */
+    async #persistWindowState() {
+        try {
+            const appWindow = getCurrentWindow();
+            // No guardar tamaños de pantalla completa ni de ventanas
+            // minimizadas, que no representan el estado normal del usuario.
+            if (await appWindow.isFullscreen() || await appWindow.isMinimized()) {
+                return;
+            }
+
+            const scaleFactor = await appWindow.scaleFactor();
+            const [position, size] = await Promise.all([
+                appWindow.outerPosition(),
+                appWindow.innerSize()
+            ]);
+
+            this.settings.windowState = {
+                x: Math.round(position.x / scaleFactor),
+                y: Math.round(position.y / scaleFactor),
+                width: Math.round(size.width / scaleFactor),
+                height: Math.round(size.height / scaleFactor)
+            };
+        }
+        catch (error) {
+            console.error("No se pudo guardar el estado de la ventana", error);
+        }
+    }
+
+    /**
+     * Programa el guardado diferido del estado de la ventana para evitar
+     * escribir en localStorage en cada evento de arrastre o redimensionado.
+     *
+     * @private
+     */
+    #scheduleWindowStateSave() {
+        if (this.#windowStateSaveTimer) {
+            clearTimeout(this.#windowStateSaveTimer);
+        }
+
+        this.#windowStateSaveTimer = setTimeout(() => {
+            this.#windowStateSaveTimer = null;
+            this.#persistWindowState();
+        }, 250);
+    }
+
+    /**
+     * Registra los oyentes que persisten el estado de la ventana al moverla,
+     * redimensionarla o cerrarla. Los eventos de restauración inicial
+     * reescriben el mismo estado guardado, lo cual es inofensivo.
+     *
+     * @private
+     */
+    #setupWindowPersistence() {
+        const appWindow = getCurrentWindow();
+
+        appWindow.onMoved(() => this.#scheduleWindowStateSave());
+        appWindow.onResized(() => this.#scheduleWindowStateSave());
+        appWindow.onCloseRequested(async () => {
+            // Cancela el guardado diferido y escribe el estado final antes de
+            // que la ventana se destruya (el handler se espera antes de cerrar).
+            if (this.#windowStateSaveTimer) {
+                clearTimeout(this.#windowStateSaveTimer);
+                this.#windowStateSaveTimer = null;
+            }
+
+            await this.#persistWindowState();
+        });
+    }
 
     /**
      * Alterna el estado de pantalla completa de la ventana Tauri. Las llamadas

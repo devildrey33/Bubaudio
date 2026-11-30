@@ -23,32 +23,53 @@
     letter-spacing: 0.02em;
 }
 
-#library-panel > .panel-header::before {
-    content: "♫";
+#library-panel > .panel-header .panel-header-icon {
+    flex: 0 0 28px;
     width: 28px;
     height: 28px;
     display: grid;
     place-items: center;
+    border: 1px solid transparent;
     border-radius: 8px;
     color: var(--library-accent);
     background: rgba(77, 163, 255, 0.14);
     font-size: 18px;
+    cursor: pointer;
+    transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+#library-panel > .panel-header .panel-header-icon:hover,
+#library-panel > .panel-header .panel-header-icon:focus-visible {
+    border-color: var(--library-accent);
+    background: rgba(77, 163, 255, 0.22);
+    outline: none;
+}
+
+#library-panel > .panel-header .panel-header-icon[aria-pressed="true"] {
+    border-color: var(--library-accent);
+    background: rgba(77, 163, 255, 0.32);
+}
+
+#library-panel.is-pinned {
+    left: 0;
 }
 
 #library-panel > .panel-header .panel-header-title {
     flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .library-search {
-    margin-left: auto;
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
-    gap: 6px;
     min-width: 0;
 }
 
 .library-search input {
-    width: 130px;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 40px;
     height: 26px;
     padding: 0 8px;
     border: 1px solid rgba(151, 170, 194, 0.28);
@@ -68,28 +89,6 @@
 .library-search input:focus {
     border-color: var(--library-accent);
     box-shadow: 0 0 0 2px rgba(121, 184, 255, 0.18);
-}
-
-.library-search button {
-    width: 28px;
-    height: 26px;
-    display: grid;
-    place-items: center;
-    border: 1px solid rgba(151, 170, 194, 0.28);
-    border-radius: 6px;
-    color: #c9d4e2;
-    background: rgba(10, 13, 18, 0.6);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.library-search button:hover,
-.library-search button:focus-visible {
-    border-color: var(--library-accent);
-    background: rgba(77, 163, 255, 0.14);
-    outline: none;
 }
 
 #library-tree:focus-visible {

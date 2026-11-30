@@ -29,6 +29,33 @@ function normalizeMusicPath(value) {
 }
 
 /**
+ * Comprueba que un valor pueda usarse como estado de ventana. Acepta null
+ * (ausencia de estado) y objetos con x/y finitos y un ancho/alto enteros
+ * mayores o iguales a 100.
+ *
+ * @param {*} value Valor que se quiere validar.
+ * @returns {boolean} true si puede usarse como estado de ventana.
+ */
+function isValidWindowState(value) {
+    if (value === null) {
+        return true;
+    }
+
+    if (typeof value !== "object" || Array.isArray(value)) {
+        return false;
+    }
+
+    return (
+        Number.isFinite(value.x) &&
+        Number.isFinite(value.y) &&
+        Number.isInteger(value.width) &&
+        Number.isInteger(value.height) &&
+        value.width >= 100 &&
+        value.height >= 100
+    );
+}
+
+/**
  * Comprueba si candidatePath coincide con parentPath o está dentro de él.
  * La comparación ignora mayúsculas y añade un separador al prefijo para no
  * confundir rutas vecinas como "Music" y "Music-old".
@@ -77,12 +104,18 @@ export default class PlayerSettings {
         // Anchura de los paneles laterales.
         libraryPanelWidth: 300,
         queuePanelWidth: 350,
+        // Estado fijado de los paneles laterales.
+        libraryPanelPinned: false,
+        queuePanelPinned: false,
         // Última cola reproducida, almacenada como rutas.
         lastQueue: null,
         // Fecha del último escaneo de la biblioteca.
         lastLibraryScan: null,
         // Índice del shader/visualización elegido por el usuario.
-        shaderIndex:0
+        shaderIndex:0,
+        // Estado de la ventana: { x, y, width, height } en píxeles lógicos,
+        // o null si aún no se ha guardado.
+        windowState: null
     };
 
 
@@ -297,6 +330,16 @@ export default class PlayerSettings {
 
                 if (!this.#isValidLastQueue(this.#settings.lastQueue)) {
                     this.#settings.lastQueue = null;
+                }
+
+                // Los estados fijados no booleanos se tratan como ausentes.
+                this.#settings.libraryPanelPinned =
+                    this.#settings.libraryPanelPinned === true;
+                this.#settings.queuePanelPinned =
+                    this.#settings.queuePanelPinned === true;
+
+                if (!isValidWindowState(this.#settings.windowState)) {
+                    this.#settings.windowState = null;
                 }
 
                 // Guarda solo cuando hay que migrar/normalizar la estructura
@@ -538,6 +581,26 @@ export default class PlayerSettings {
         this.save();
     }
 
+    /** Indica si el panel de biblioteca está fijado. */
+    get libraryPanelPinned() {
+        return this.#settings.libraryPanelPinned;
+    }
+
+    set libraryPanelPinned(value) {
+        this.#settings.libraryPanelPinned = Boolean(value);
+        this.save();
+    }
+
+    /** Indica si el panel de cola está fijado. */
+    get queuePanelPinned() {
+        return this.#settings.queuePanelPinned;
+    }
+
+    set queuePanelPinned(value) {
+        this.#settings.queuePanelPinned = Boolean(value);
+        this.save();
+    }
+
     /**
      * Devuelve una copia profunda del estado de la última cola para que el
      * consumidor no modifique accidentalmente la configuración almacenada.
@@ -571,6 +634,34 @@ export default class PlayerSettings {
      */
     set shaderIndex(value) {
         this.#settings.shaderIndex = value;
+        this.save();
+    }
+
+    /**
+     * Estado de la ventana ({ x, y, width, height } en píxeles lógicos) o null
+     * si aún no hay ninguno guardado. Devuelve una copia superficial.
+     */
+    get windowState() {
+        return this.#settings.windowState
+            ? { ...this.#settings.windowState }
+            : null;
+    }
+
+    /**
+     * Reemplaza el estado de la ventana y persiste el cambio. Acepta null para
+     * descartar el estado guardado.
+     *
+     * @param {object|null} value Objeto { x, y, width, height } o null.
+     * @throws {TypeError} Si el valor no es un estado de ventana válido.
+     */
+    set windowState(value) {
+        if (!isValidWindowState(value)) {
+            throw new TypeError("El estado de la ventana no es válido");
+        }
+
+        this.#settings.windowState = value
+            ? { ...value }
+            : null;
         this.save();
     }
 

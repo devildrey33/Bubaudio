@@ -104,12 +104,13 @@ Implementado:
   - [x] Espectrograma
   - [x] Flux y centroid
 - [x] Selector de shaders
+- [x] Busqueda en la librería
+  - [x] Teclado en la librería : cursores y letras
 
 
 
 En desarrollo (TODO) : 
 - [ ] Actualizaciones automáticas
-- [ ] Busqueda en la librería
 - [ ] Añadir url de internet a la queue (hay que vigilar porque actualmente abro las canciones del HD mediante un blob)
 - [ ]  - DILEMA!! : Seria muy complicado hacer listas con spotify y o algun otro servicio de streaming de audio?
 - [ ]     - Se puede pero no es facil, no hay acceso al FFT y habria que mirar el FFT general del SO.

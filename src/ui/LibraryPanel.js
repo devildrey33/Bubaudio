@@ -39,7 +39,6 @@ export default class LibraryPanel {
 
     // Controles de búsqueda del encabezado del panel.
     #searchInput = null;
-    #searchButton = null;
     #searchTimer = null;
 
     /**
@@ -94,15 +93,14 @@ export default class LibraryPanel {
     }
 
     /**
-     * Conecta el textbox y el botón de búsqueda del encabezado. La búsqueda se
-     * aplica al terminar de escribir (con un pequeño retardo); Enter aplica la
-     * búsqueda de inmediato y Escape la limpia y devuelve el foco al árbol.
+     * Conecta el textbox de búsqueda del encabezado. La búsqueda se aplica al
+     * terminar de escribir (con un pequeño retardo); Enter aplica la búsqueda
+     * de inmediato y Escape la limpia y devuelve el foco al árbol.
      */
     #setupSearch() {
         this.#searchInput = document.getElementById("library-search-input");
-        this.#searchButton = document.getElementById("library-search-button");
 
-        if (!this.#searchInput || !this.#searchButton) {
+        if (!this.#searchInput) {
             return;
         }
 
@@ -121,10 +119,6 @@ export default class LibraryPanel {
 
         this.#searchInput.addEventListener("input", () => {
             this.#scheduleSearch();
-        });
-
-        this.#searchButton.addEventListener("click", () => {
-            this.#applySearch({ focusFirst: true });
         });
     }
 

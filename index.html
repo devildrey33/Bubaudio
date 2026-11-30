@@ -43,7 +43,7 @@
 
 
     <!-- Tooltip con los datos de la cancion -->
-    <div id="now-playing-tooltip" class="visible">
+    <div id="now-playing-tooltip">
 
         <div id="now-playing-title"></div>
 
@@ -166,11 +166,14 @@
                            aria-label="Buscar en la biblioteca"
                            autocomplete="off"
                            spellcheck="false">
-                    <button id="library-search-button"
-                            type="button"
-                            title="Buscar"
-                            aria-label="Buscar">🔍</button>
                 </div>
+                <button id="library-pin-button"
+                        class="panel-header-icon"
+                        type="button"
+                        title="Fijar panel"
+                        aria-pressed="false"
+                        aria-label="Fijar panel de biblioteca">♫</button>
+
             </div>
 
             <div id="library-tree">
@@ -196,6 +199,12 @@
                  tabindex="0"></div>
 
             <div class="panel-header">
+                <button id="queue-pin-button"
+                        class="panel-header-icon"
+                        type="button"
+                        title="Fijar panel"
+                        aria-pressed="false"
+                        aria-label="Fijar panel de cola">♫</button>
                 <span>Cola de reproducción</span>
                 <button id="queue-save-button"
                         type="button"
@@ -248,10 +257,10 @@
     </dialog>
 
     <!-- CONTROLES -->
-    <div id="controls-trigger">
+    <div id="controls-trigger"></div>
 
-        <!-- Barra flotante -->
-        <div id="player-controls">
+    <!-- Barra flotante -->
+    <div id="player-controls">
 
             <!-- Progreso -->
             <div id="player-progress-container">
@@ -346,9 +355,7 @@
                     value="100"
                 >
             </div>
-        </div>
     </div>
-
 
 
     <script type="module"

@@ -15,6 +15,8 @@
 
     height: 10%;
 
+    /* Debe quedar detrás de los paneles laterales (biblioteca/cola), que usan
+       z-index 1100-1102: la zona de activación no intercepta sus eventos. */
     z-index: 1000;
 }
 
@@ -26,10 +28,14 @@
 #player-controls {
 
     --controls-accent: #79b8ff;
-    position: absolute;
+    position: fixed;
 
     left: 50%;
     bottom: 24px;
+
+    /* Debe quedar delante de los paneles laterales (biblioteca/cola) y
+       de sus triggers, que usan z-index 1100-1102. */
+    z-index: 1200;
 
     width: min(820px, calc(100vw - 32px));
     min-width: 0;
@@ -70,8 +76,9 @@
  * Mostrar controles
  ******************************************************************************/
 
-#controls-trigger:hover #player-controls,
-#controls-trigger.context-menu-open #player-controls {
+#controls-trigger:hover ~ #player-controls,
+#controls-trigger.context-menu-open ~ #player-controls,
+#player-controls:hover {
 
     opacity: 1;
 
