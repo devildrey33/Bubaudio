@@ -121,16 +121,16 @@ uniform float uFFTHistoryOffset;
 
 // Anillos: profundidad, expansión con el beat y aspecto visual.
 #define RING_DEPTH_OFFSET      1.0
-#define RING_RADIUS_PULSE      0.18
+#define RING_RADIUS_PULSE      0.018
 #define RING_CORE_SHARPNESS    85.0
 #define RING_GLOW_SHARPNESS    18.0
 #define RING_COLOR_SPEED       0.075
 #define RING_COLOR_BEAT_SHIFT  0.18
 #define RING_COLOR_SPATIAL_SHIFT 0.22
 #define RING_CORE_INTENSITY    0.72
-#define RING_CORE_BEAT_GAIN    1.35
-#define RING_GLOW_INTENSITY    0.08
-#define RING_GLOW_BEAT_GAIN    0.20
+#define RING_CORE_BEAT_GAIN    0.35
+#define RING_GLOW_INTENSITY    0.28
+#define RING_GLOW_BEAT_GAIN    0.60
 
 // Campo de partículas.
 #define PARTICLE_COUNT         28

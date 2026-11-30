@@ -10,7 +10,6 @@ const LEVELS = [
     { key: "midPeak",   label: "▲ Medios" },
     { key: "treblePeak",label: "▲ Agudos" },
 
-
     // Bandas musicales
     { key: "kick",      label: "Bombo" },
     { key: "snare",     label: "Caja" },
@@ -24,7 +23,8 @@ const LEVELS = [
     { key: "hihatPeak", label: "▲ Charles" },
 
     { key: "flux"    , label: "Flux" },
-    { key: "centroid", label: "Centroid" }
+    { key: "centroid", label: "Centroid" },
+    { key: "centroidPeak", label: "Cen. Peak" } // EN PRUEBAS NO HAY UNIFORM
 ];
 
 
@@ -36,6 +36,7 @@ export default class AudioDebugPanel {
     #animationFrame = null;
     #fpsValue;
     #bpmValue;
+    #keyValue;
     #lastFrameTime = null;
     #fps = 0;
     #collapsed = false
@@ -61,8 +62,8 @@ export default class AudioDebugPanel {
 
         this.#toggleButton.addEventListener("click", () => this.#toggle());
 
-        const titleText = document.createElement("span");
-        titleText.textContent = "Niveles de audio";
+//        const titleText = document.createElement("span");
+//        titleText.textContent = "Niveles de audio";
 
         this.#bpmValue = document.createElement("span");
         this.#bpmValue.className = "audio-debug-fps-value";
@@ -72,18 +73,18 @@ export default class AudioDebugPanel {
         bpmLabel.className = "audio-debug-fps-label";
         bpmLabel.textContent = " BPM";
 
+        this.#keyValue = document.createElement("span");
+        this.#keyValue.className = "audio-debug-fps-value";
+        this.#keyValue.textContent = "--";
+
 
         leftSide.append(
             this.#toggleButton,
-            titleText,
+//            titleText,
             this.#bpmValue,
-            bpmLabel
+            bpmLabel,
+            this.#keyValue,
         );
-
-/*        leftSide.append(
-            this.#toggleButton,
-            titleText
-        );*/
 
         const fpsContainer = document.createElement("span");
         fpsContainer.className = "audio-debug-fps";
@@ -191,6 +192,13 @@ export default class AudioDebugPanel {
         const bpmNormalized = Math.max(0, Math.min(1, (bpm - 60) / 140));
         const bpmHue = bpmNormalized * 120;
         this.#bpmValue.style.color = `hsl(${bpmHue}deg 100% 50%)`;
+
+        // Tonalidad
+        const key = this.#audio.key;
+        const mode = this.#audio.mode;
+        this.#keyValue.textContent = key
+            ? `${key} ${mode === "major" ? "mayor" : "menor"}`
+            : "--";
 
         // FPS
         if (this.#lastFrameTime !== null) {

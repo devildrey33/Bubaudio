@@ -1,40 +1,32 @@
+#ifdef GL_ES
+precision highp float;
+#endif
+
 varying vec2 vUv;
 
 uniform float uTime;
 uniform vec2 uResolution;
-
 uniform float uVolume;
-
 uniform float uBass;
 uniform float uMid;
 uniform float uTreble;
-
-uniform float uBeat;
-uniform float uMidBeat;
-uniform float uTrebleBeat;
-
 uniform float uBassPeak;
 uniform float uMidPeak;
 uniform float uTreblePeak;
-
 uniform float uKick;
 uniform float uSnare;
 uniform float uVoice;
 uniform float uHiHat;
-
 uniform float uKickPeak;
 uniform float uSnarePeak;
 uniform float uVoicePeak;
 uniform float uHiHatPeak;
-
 uniform sampler2D uSpectrum;
 uniform sampler2D uWaveform;
 uniform sampler2D uFFTHistory;
 uniform float uFFTHistoryOffset;
-
 uniform float uFlux;
 uniform float uCentroid;
-
 uniform vec2 uMouse;
 uniform vec2 uMouseDelta;
 uniform float uMouseMiddle;
@@ -42,318 +34,198 @@ uniform float uMouseRight;
 uniform float uMouseButton4;
 uniform float uMouseButton5;
 
-
-//====================================================================
-// CONFIG
-//====================================================================
-
 #define PI 3.14159265359
+#define TAU 6.28318530718
 
-#define SPEED_ORBIT      0.35
-#define SPEED_DETAIL     1.25
+// TWEAKS RÁPIDOS
+#define CORE_RADIUS     0.24
+#define RING_RADIUS     0.62
+#define GLOW_POWER      1.35
+#define WARP_STRENGTH   0.055
+#define PARTICLE_GRID   22.0
+#define HISTORY_SCALE   0.92
 
-#define SCALE_MAIN       1.00
-#define SCALE_HISTORY    1.40
+float sat(float x){ return clamp(x, 0.0, 1.0); }
+mat2 rot(float a){ float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
 
-#define AUDIO_SENS       1.40
-#define BRIGHTNESS       1.15
-
-#define COL_CORE         vec3(0.20,0.65,1.00)
-#define COL_RING         vec3(0.10,0.95,0.80)
-#define COL_HOT          vec3(1.00,0.60,0.10)
-#define COL_SPARK        vec3(1.00,0.95,0.80)
-
-
-//====================================================================
-// HELPERS
-//====================================================================
-
-float sat(float x) { return clamp(x,0.0,1.0); }
-
-mat2 rot(float a) {
-    float s = sin(a), c = cos(a);
-    return mat2(c,-s,s,c);
-}
-
-float hash21(vec2 p) {
-    p = fract(p * vec2(234.34,543.21));
-    p += dot(p,p + 34.45);
+float hash12(vec2 p){
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 34.345);
     return fract(p.x * p.y);
 }
 
-float spectrum(float x) {
-    return texture2D(uSpectrum, vec2(clamp(x,0.0,1.0),0.0)).r;
+float noise(vec2 p){
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float waveform(float x) {
-    return texture2D(uWaveform, vec2(fract(x),0.0)).r * 2.0 - 1.0;
+float fbm(vec2 p){
+    float v = 0.0;
+    float a = 0.5;
+    mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+    for(int i = 0; i < 4; i++){
+        v += a * noise(p);
+        p = m * p + 0.07 * uTime;
+        a *= 0.5;
+    }
+    return v;
 }
 
-float history(vec2 uv) {
-    return texture2D(uFFTHistory, uv).r;
+vec3 palette(float t, vec3 a, vec3 b, vec3 c, vec3 d){
+    return a + b * cos(TAU * (c * t + d));
 }
 
-float ring(vec2 p,float r,float w) {
-    return exp(-abs(length(p)-r)/w);
+float specAt(float x){
+    return texture2D(uSpectrum, vec2(clamp(x, 0.0, 1.0), 0.5)).r;
 }
 
-float orbitNode(vec2 p,float radius,float count,float t,float size) {
-    float a = atan(p.y,p.x);
-    float sector = sin(a*count+t);
-    float d = abs(length(p)-radius);
-    return exp(-d*30.0) * pow(max(sector,0.0), size);
+float waveAt(float x){
+    return texture2D(uWaveform, vec2(clamp(x, 0.0, 1.0), 0.5)).r;
 }
 
+void main(){
+    vec2 res = max(uResolution, vec2(1.0));
+    float aspect = res.x / res.y;
 
-//====================================================================
-// MAIN
-//====================================================================
-
-void main() {
-
+    // UV centrada y corregida por aspecto.
     vec2 uv = vUv;
-    vec2 p = uv * 2.0 - 1.0;
-    p.x *= uResolution.x / uResolution.y;
+    vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
 
-    float t = uTime;
+    // Mouse en espacio centrado, si viene en píxeles.
+    vec2 mouse = (uMouse / res - 0.5) * vec2(aspect, 1.0);
+    float mousePush = (uMouseMiddle * 0.35) + (uMouseRight * 0.22) + (uMouseButton4 * 0.12) + (uMouseButton5 * 0.12);
+    float mouseDist = length(p - mouse);
 
-    float kick   = uKickPeak;
-    float snare  = uSnarePeak;
-    float voice  = uVoice;
-    float hihat  = uHiHatPeak;
+    // Energías principales.
+    float volume = sat(uVolume);
+    float bass = sat(uBass);
+    float mid = sat(uMid);
+    float treble = sat(uTreble);
 
-    float flux   = uFlux;
-    float cent   = clamp(uCentroid,0.0,1.0);
+    float kick = sat(max(uKick, uKickPeak * 1.15));
+    float snare = sat(max(uSnare, uSnarePeak * 1.10));
+    float voice = sat(max(uVoice, uVoicePeak * 1.10));
+    float hihat = sat(max(uHiHat, uHiHatPeak * 1.10));
 
-    vec3 col = vec3(0.0);
+    float bassPeak = sat(uBassPeak);
+    float midPeak = sat(uMidPeak);
+    float treblePeak = sat(uTreblePeak);
 
-    //==============================================================
-    // CAMERA / GLOBAL MOTION
-    //==============================================================
+    float kickPeak = sat(uKickPeak);
+    float snarePeak = sat(uSnarePeak);
+    float voicePeak = sat(uVoicePeak);
+    float hihatPeak = sat(uHiHatPeak);
 
-    float globalPulse = 1.0 + kick * 0.12;
-    p /= globalPulse;
+    float flux = sat(uFlux);
+    float spectralCentroid = sat(uCentroid);
 
-    p *= rot(
-        t * 0.04 +
-        voice * 0.10 +
-        (uMouse.x - 0.5) * 0.15 * uMouseRight
+    // Lecturas puntuales del espectro.
+    float sLow  = specAt(0.06);
+    float sMid  = specAt(0.28);
+    float sHigh = specAt(0.72);
+    float sEdge = specAt(0.92);
+
+    // Distorsión orgánica controlada por audio.
+    float n1 = fbm(p * (2.2 + flux * 2.0) + vec2(0.0, uTime * (0.12 + bass * 0.10)));
+    float n2 = fbm((p * 3.0) * rot(uTime * 0.08 + spectralCentroid * 2.0) + vec2(4.0, -2.0));
+    float audioWarp = (bass * 0.8 + mid * 0.6 + treble * 0.35 + volume * 0.5);
+    p += (vec2(n1, n2) - 0.5) * WARP_STRENGTH * (0.55 + audioWarp);
+    p += normalize(vec2(0.3, 0.8)) * (mousePush * 0.05) * exp(-mouseDist * 2.8);
+
+    float r = length(p);
+    float a = atan(p.y, p.x);
+
+    // Forma principal: núcleo pulsante y anillo elíptico.
+    float corePulse = CORE_RADIUS + 0.05 * sin(uTime * (1.1 + bass * 0.7)) + 0.04 * kick + 0.03 * bassPeak;
+    float core = 1.0 - smoothstep(corePulse, corePulse + 0.02, r);
+    core = pow(core, 1.25 + volume * 0.45);
+
+    float ringRadius = RING_RADIUS + 0.06 * sin(uTime * 0.65 + bass * 4.0) + 0.05 * kick + 0.03 * snare;
+    float ring = 1.0 - smoothstep(0.02, 0.0, abs(r - ringRadius));
+    ring *= smoothstep(1.05, 0.15, r);
+    ring = pow(ring, 1.15);
+
+    // Ondulación angular tipo corona viva.
+    float petalsBase = 8.0 + 4.0 * (mid + voice) + 2.0 * spectralCentroid;
+    float petals = 0.5 + 0.5 * sin(a * petalsBase + uTime * (1.7 + 1.8 * treble) + n1 * 5.0);
+    petals = pow(petals, 2.5);
+    petals *= smoothstep(1.02, 0.12, r);
+
+    // Forma de onda incrustada en el campo.
+    float w = waveAt(fract(uv.x + uTime * (0.02 + bass * 0.03)));
+    float waveform = 1.0 - smoothstep(0.0, 0.12, abs((w - 0.5) * 2.0 - sin(a * 2.0 + uTime * 0.4) * 0.08));
+    waveform *= smoothstep(0.95, 0.10, r);
+
+    // Espectrograma / histórico como velo luminoso.
+    vec2 histUv = vec2(fract(uv.x * HISTORY_SCALE + uTime * 0.02 + spectralCentroid * 0.07),
+                       fract(uv.y * HISTORY_SCALE + uFFTHistoryOffset));
+    vec3 hist = texture2D(uFFTHistory, histUv).rgb;
+    float histGlow = dot(hist, vec3(0.333)) * (0.55 + flux * 0.9);
+    histGlow *= smoothstep(1.15, 0.18, r);
+
+    // Chispas / partículas por celda, reaccionan al hi-hat y a los peaks.
+    vec2 grid = uv * vec2(PARTICLE_GRID * aspect, PARTICLE_GRID);
+    vec2 id = floor(grid);
+    vec2 gv = fract(grid) - 0.5;
+    float rnd = hash12(id + floor(uTime * (0.8 + hihat * 2.0)));
+    vec2 offs = vec2(
+        sin(rnd * TAU + uTime * (1.4 + treble * 2.5)),
+        cos(rnd * TAU + uTime * (1.1 + treble * 2.0))
+    ) * (0.12 + 0.16 * hihat + 0.10 * treblePeak);
+    float spark = smoothstep(0.09, 0.0, length(gv - offs));
+    spark *= sat(hihat * 1.2 + treble * 0.8 + treblePeak * 1.4 + snarePeak * 0.5);
+    spark *= 1.0 + 0.8 * hash12(id * 1.7);
+
+    // Rayos internos impulsados por el bombo.
+    float rays = pow(0.5 + 0.5 * sin(a * (6.0 + 2.5 * bass) - uTime * (1.8 + 1.8 * kick) + n2 * 4.0), 3.0);
+    rays *= smoothstep(0.95, 0.10, r);
+    rays *= 0.5 + 1.2 * kick + 0.6 * kickPeak;
+
+    // Paleta principal: frío eléctrico con acentos cálidos.
+    vec3 bgA = vec3(0.02, 0.03, 0.06);
+    vec3 bgB = vec3(0.18, 0.08, 0.22);
+    vec3 bgC = vec3(0.55, 0.25, 0.75);
+    vec3 bgD = vec3(0.00, 0.15, 0.45);
+    vec3 base = palette(0.12 + spectralCentroid * 0.55 + 0.08 * n1, bgA, bgB, bgC, bgD);
+
+    // Capa atmosférica: responde al espectro y al audio global.
+    vec3 aurora = palette(
+        0.25 + 0.35 * flux + 0.18 * n2 + 0.12 * spectralCentroid,
+        vec3(0.10, 0.06, 0.12),
+        vec3(0.35, 0.42, 0.55),
+        vec3(1.00, 0.75, 0.55),
+        vec3(0.00, 0.10, 0.25)
     );
 
-    //==============================================================
-    // AUDIO SHAPE EXTRACTION
-    //==============================================================
+    // Núcleo y anillos.
+    vec3 col = base;
+    col += aurora * (0.12 + 0.35 * histGlow + 0.18 * volume);
+    col += vec3(0.08, 0.18, 0.32) * core * (1.0 + 1.5 * kick + 0.8 * bassPeak);
+    col += vec3(0.16, 0.42, 0.85) * ring * (0.6 + 1.6 * mid + 0.9 * midPeak);
+    col += vec3(1.10, 0.55, 0.22) * petals * (0.35 + 1.2 * voice + 0.8 * snare + 0.6 * voicePeak);
+    col += vec3(0.80, 0.95, 1.20) * waveform * (0.18 + 0.9 * treble + 0.8 * treblePeak);
+    col += vec3(1.00, 0.95, 0.80) * spark * (1.0 + 1.8 * hihatPeak + 0.8 * hihat);
+    col += vec3(0.55, 0.85, 1.40) * rays * (0.12 + 0.9 * kick + 0.7 * volume);
+    col += vec3(0.20, 0.65, 1.00) * histGlow * (0.10 + 0.9 * flux);
 
-    float radial = length(p);
-    float ang = atan(p.y,p.x);
+    // Microdetalle: brillo fino en las zonas con más energía.
+    float fine = fbm(p * 12.0 + uTime * 0.5);
+    col += (0.015 + 0.06 * fine) * vec3(0.35, 0.55, 1.0) * (0.5 + treble + treblePeak);
 
-    float specLow  = spectrum(0.10);
-    float specMid  = spectrum(0.40);
-    float specHigh = spectrum(0.80);
-
-    float wave =
-        waveform(fract((ang / (2.0*PI)) + 0.5)) * 0.06;
-
-    float orbitWarp =
-        wave * (0.4 + voice) +
-        sin(ang * 6.0 + t) * 0.02 * voice;
-
-    //==============================================================
-    // MAIN ORBITAL SYSTEM
-    //==============================================================
-
-    float orbitR =
-        0.42 +
-        specLow * 0.18 +
-        kick * 0.12 +
-        orbitWarp;
-
-    float mainRing =
-        ring(p, orbitR, 0.010 + specMid * 0.02);
-
-    float secondRing =
-        ring(
-            p,
-            orbitR * (1.28 + specMid * 0.15),
-            0.012
-        );
-
-    float outerRing =
-        ring(
-            p,
-            orbitR * (1.85 + specHigh * 0.10),
-            0.018
-        );
-
-    //==============================================================
-    // RESONANCE NODES
-    //==============================================================
-
-    float nodeCount =
-        6.0 +
-        floor(specMid * 10.0);
-
-    float nodes =
-        orbitNode(
-            p,
-            orbitR,
-            nodeCount,
-            t * SPEED_ORBIT * 3.0,
-            10.0
-        );
-
-    //==============================================================
-    // CORE REACTOR
-    //==============================================================
-
-    float core =
-        exp(-length(p) * (7.0 - uBass * 2.0));
-
-    core *=
-        1.0 +
-        uBassPeak * 1.5 +
-        kick * 2.0;
-
-    //==============================================================
-    // HISTORICAL MEMORY RIBBONS
-    //==============================================================
-
-    float mem = 0.0;
-
-    for(int i=0;i<10;i++) {
-
-        float fi = float(i) / 9.0;
-
-        float h =
-            history(vec2(fi, 0.98 - fi * 0.85));
-
-        float r =
-            0.60 +
-            fi * SCALE_HISTORY +
-            h * 0.22;
-
-        float w =
-            0.006 +
-            h * 0.020;
-
-        mem += ring(p,r,w) * h;
-    }
-
-    //==============================================================
-    // SNARE ARCS
-    //==============================================================
-
-    float arc =
-        smoothstep(
-            0.90,
-            1.0,
-            sin(ang * 12.0 - t * 7.0)
-        );
-
-    arc *=
-        ring(
-            p,
-            orbitR * 1.32,
-            0.012
-        );
-
-    arc *=
-        snare *
-        (0.4 + flux * 4.0);
-
-    //==============================================================
-    // HIHAT PARTICLES
-    //==============================================================
-
-    float particles = 0.0;
-
-    for(int i=0;i<18;i++) {
-
-        float fi = float(i);
-
-        float a =
-            fi * 0.349 +
-            t * 0.8 +
-            specHigh * 2.0;
-
-        vec2 pos =
-            vec2(cos(a),sin(a))
-            * (0.55 + fract(fi*0.17));
-
-        float d = length(p-pos);
-
-        particles +=
-            exp(-d * 50.0) *
-            (0.3 + hash21(pos+fi));
-    }
-
-    particles *= hihat;
-
-    //==============================================================
-    // COLOR DESIGN
-    //==============================================================
-
-    vec3 centroidColor =
-        mix(
-            vec3(0.15,0.55,1.0),
-            vec3(1.0,0.45,0.15),
-            cent
-        );
-
-    col += COL_CORE * core;
-    col += centroidColor * mainRing * 1.4;
-    col += COL_RING * secondRing;
-    col += COL_HOT * outerRing * (0.5 + uTreble);
-    col += centroidColor * nodes * (1.0 + uMidPeak);
-    col += vec3(0.5,0.8,1.0) * mem * 0.8;
-    col += vec3(1.0,0.9,0.7) * arc;
-    col += COL_SPARK * particles * 0.5;
-
-    //==============================================================
-    // MICRODETAIL
-    //==============================================================
-
-    float micro =
-        history(
-            vec2(
-                fract(ang/(2.0*PI)+0.5),
-                0.98
-            )
-        );
-
-    col +=
-        centroidColor *
-        micro *
-        hihat *
-        0.25;
-
-    //==============================================================
-    // FLUX EMPHASIS
-    //==============================================================
-
-    col *=
-        1.0 +
-        min(flux * 1.5, 0.8);
-
-    //==============================================================
-    // VIGNETTE
-    //==============================================================
-
-    float vignette =
-        smoothstep(
-            1.8,
-            0.15,
-            length(p)
-        );
-
+    // Vignette y contraste final.
+    float vignette = smoothstep(1.25, 0.20, r);
+    vignette *= 0.85 + 0.15 * smoothstep(0.95, 0.0, mouseDist);
     col *= vignette;
 
-    //==============================================================
-    // SAFE TONEMAP
-    //==============================================================
+    // Empuje de color según energía global.
+    col += 0.06 * volume * vec3(0.18, 0.25, 0.35);
+    col = pow(max(col, 0.0), vec3(0.92)); // Gamma suave para un look más limpio.
 
-    col *= BRIGHTNESS;
-    col = col / (1.0 + col);
-
-    gl_FragColor = vec4(col,1.0);
+    gl_FragColor = vec4(col, 1.0);
 }

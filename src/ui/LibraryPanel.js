@@ -31,6 +31,17 @@ export default class LibraryPanel {
     // la biblioteca al actualizar una estrella individual.
     #favoriteControlsByTrackId = new Map();
 
+    // Fila actualmente marcada por el cursor de teclado.
+    #cursorRow = null;
+
+    // Estados de apertura guardados durante una búsqueda para restaurarlos.
+    #savedOpenStates = new Map();
+
+    // Controles de búsqueda del encabezado del panel.
+    #searchInput = null;
+    #searchButton = null;
+    #searchTimer = null;
+
     /**
      * Inicializa las dependencias, comprueba el contenedor, enlaza el menú
      * contextual y escucha cambios de favoritos antes del primer renderizado.
@@ -76,8 +87,403 @@ export default class LibraryPanel {
             this.#refreshFavoriteDisplays(event)
         );
 
+        this.#setupSearch();
+        this.#setupKeyboardNavigation();
+
         this.render();
     }
+
+    /**
+     * Conecta el textbox y el botón de búsqueda del encabezado. La búsqueda se
+     * aplica al terminar de escribir (con un pequeño retardo); Enter aplica la
+     * búsqueda de inmediato y Escape la limpia y devuelve el foco al árbol.
+     */
+    #setupSearch() {
+        this.#searchInput = document.getElementById("library-search-input");
+        this.#searchButton = document.getElementById("library-search-button");
+
+        if (!this.#searchInput || !this.#searchButton) {
+            return;
+        }
+
+        this.#searchInput.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                this.#applySearch({ focusFirst: true });
+            }
+            else if (event.key === "Escape") {
+                event.preventDefault();
+                this.#searchInput.value = "";
+                this.#applySearch();
+                this.#container.focus();
+            }
+        });
+
+        this.#searchInput.addEventListener("input", () => {
+            this.#scheduleSearch();
+        });
+
+        this.#searchButton.addEventListener("click", () => {
+            this.#applySearch({ focusFirst: true });
+        });
+    }
+
+    /**
+     * Programa la búsqueda con un pequeño retardo para no filtrar en cada
+     * pulsación de tecla.
+     */
+    #scheduleSearch() {
+        if (this.#searchTimer) {
+            clearTimeout(this.#searchTimer);
+        }
+        this.#searchTimer = setTimeout(() => {
+            this.#searchTimer = null;
+            this.#applySearch();
+        }, 200);
+    }
+
+    /**
+     * Hace el árbol navegable por teclado: el contenedor recibe foco y las
+     * filas se marcan con el cursor. Las flechas mueven el cursor, las letras
+     * saltan al primer nodo que empieza por esa letra y Enter/Espacio activan
+     * la fila (comportamiento nativo de <summary> y de las listas).
+     */
+    #setupKeyboardNavigation() {
+        this.#container.setAttribute("tabindex", "0");
+        this.#container.setAttribute("role", "tree");
+        this.#container.setAttribute("aria-label", "Biblioteca");
+
+        this.#container.addEventListener("keydown", event =>
+            this.#onTreeKeyDown(event)
+        );
+
+        this.#container.addEventListener("click", event => {
+            const row = event.target instanceof Element
+                ? event.target.closest(".library-row")
+                : null;
+            if (row && this.#container.contains(row)) {
+                this.#setCursor(row);
+            }
+        });
+    }
+
+    /**
+     * Procesa las teclas del árbol. Ignora eventos que provienen de botones
+     * (p. ej. el botón de favorito) para no interferir con su comportamiento.
+     *
+     * @param {KeyboardEvent} event Evento de teclado.
+     */
+    #onTreeKeyDown(event) {
+        if (event.target instanceof Element && event.target.closest("button")) {
+            return;
+        }
+
+        const rows = this.#getVisibleRows();
+        if (rows.length === 0) {
+            return;
+        }
+
+        const current = this.#cursorRow && rows.includes(this.#cursorRow)
+            ? this.#cursorRow
+            : null;
+        const currentIndex = current ? rows.indexOf(current) : -1;
+
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const direction = event.key === "ArrowDown" ? 1 : -1;
+            const nextIndex = currentIndex === -1
+                ? (direction > 0 ? 0 : rows.length - 1)
+                : Math.max(0, Math.min(rows.length - 1, currentIndex + direction));
+            this.#setCursor(rows[nextIndex]);
+            return;
+        }
+
+        if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            this.#setCursor(event.key === "Home" ? rows[0] : rows[rows.length - 1]);
+            return;
+        }
+
+        if (event.key === "ArrowRight") {
+            event.preventDefault();
+            if (!current) {
+                this.#setCursor(rows[0]);
+                return;
+            }
+            const details = current.closest("details");
+            if (details && current.tagName === "SUMMARY" && !details.open) {
+                details.open = true;
+                return;
+            }
+            if (details && current.tagName === "SUMMARY") {
+                const childRow = this.#getFirstChildRow(details, rows);
+                if (childRow) {
+                    this.#setCursor(childRow);
+                }
+            }
+            return;
+        }
+
+        if (event.key === "ArrowLeft") {
+            event.preventDefault();
+            if (!current) {
+                this.#setCursor(rows[0]);
+                return;
+            }
+            const details = current.closest("details");
+            if (details && current.tagName === "SUMMARY" && details.open) {
+                details.open = false;
+                return;
+            }
+            const parentRow = this.#getParentRow(current, rows);
+            if (parentRow) {
+                this.#setCursor(parentRow);
+            }
+            return;
+        }
+
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            const letter = this.#normalize(event.key);
+            if (/^[a-z0-9]$/.test(letter)) {
+                const match = rows.find(row =>
+                    this.#normalize(this.#getRowLabel(row)).startsWith(letter)
+                );
+                if (match) {
+                    event.preventDefault();
+                    this.#setCursor(match);
+                }
+            }
+        }
+    }
+
+    /**
+     * Devuelve las filas visibles del árbol: no ocultas por la búsqueda y
+     * dentro de nodos abiertos.
+     *
+     * @returns {HTMLElement[]} Filas visibles en orden de documento.
+     */
+    #getVisibleRows() {
+        return [...this.#container.querySelectorAll(".library-row")].filter(row =>
+            this.#isRowVisible(row)
+        );
+    }
+
+    /**
+     * Comprueba si una fila es visible: no está oculta por la búsqueda y todos
+     * sus antecesores <details> están abiertos (salvo el propio <details> de
+     * una fila <summary>, que siempre es visible).
+     *
+     * @param {HTMLElement} row Fila a comprobar.
+     * @returns {boolean} true si la fila es visible.
+     */
+    #isRowVisible(row) {
+        let element = row;
+        while (element && element !== this.#container) {
+            if (element.classList?.contains("library-search-hidden")) {
+                return false;
+            }
+            if (element.tagName === "DETAILS" && !element.open) {
+                // Una fila <summary> es visible aunque su <details> esté cerrado.
+                if (element.firstElementChild === row) {
+                    element = element.parentElement;
+                    continue;
+                }
+                return false;
+            }
+            element = element.parentElement;
+        }
+        return true;
+    }
+
+    /**
+     * Devuelve la primera fila visible descendiente de un <details>.
+     *
+     * @param {HTMLDetailsElement} details Nodo padre.
+     * @param {HTMLElement[]} rows Filas visibles ya calculadas.
+     * @returns {HTMLElement|null} Primera fila descendiente o null.
+     */
+    #getFirstChildRow(details, rows) {
+        const summary = details.querySelector(":scope > summary");
+        return rows.find(row =>
+            details.contains(row) &&
+            row !== summary
+        ) ?? null;
+    }
+
+    /**
+     * Devuelve la fila del <details> antecesor más cercano de una fila.
+     *
+     * @param {HTMLElement} row Fila actual.
+     * @param {HTMLElement[]} rows Filas visibles ya calculadas.
+     * @returns {HTMLElement|null} Fila del antecesor o null.
+     */
+    #getParentRow(row, rows) {
+        const details = row.closest("details");
+        if (!details) {
+            return null;
+        }
+        if (row.tagName === "SUMMARY") {
+            const parentDetails = details.parentElement?.closest("details");
+            if (!parentDetails) {
+                return null;
+            }
+            const parentSummary = parentDetails.querySelector(":scope > summary");
+            return parentSummary && rows.includes(parentSummary) ? parentSummary : null;
+        }
+        const summary = details.querySelector(":scope > summary");
+        return summary && rows.includes(summary) ? summary : null;
+    }
+
+    /**
+     * Marca una fila como cursor y la enfoca.
+     *
+     * @param {HTMLElement|null} row Fila a marcar.
+     */
+    #setCursor(row) {
+        this.#clearCursor();
+        this.#cursorRow = row;
+        if (row) {
+            row.classList.add("cursor");
+            row.focus({ preventScroll: true });
+            row.scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    /**
+     * Quita el cursor de la fila actual.
+     */
+    #clearCursor() {
+        if (this.#cursorRow) {
+            this.#cursorRow.classList.remove("cursor");
+            this.#cursorRow = null;
+        }
+    }
+
+    /**
+     * Devuelve el texto visible de una fila.
+     *
+     * @param {HTMLElement} row Fila.
+     * @returns {string} Texto de la fila.
+     */
+    #getRowLabel(row) {
+        return row.querySelector(".library-label")?.textContent ?? "";
+    }
+
+    /**
+     * Normaliza texto para comparaciones insensibles a mayúsculas y acentos.
+     *
+     * @param {string} text Texto a normalizar.
+     * @returns {string} Texto normalizado.
+     */
+    #normalize(text) {
+        return String(text ?? "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "");
+    }
+
+    /**
+     * Aplica la búsqueda del encabezado: oculta los nodos que no coinciden y
+     * expande los que sí. Con el campo vacío restaura el árbol original.
+     *
+     * @param {object} [options] Opciones de aplicación.
+     * @param {boolean} [options.focusFirst=false] Si es true, enfoca la primera
+     *   fila visible (al pulsar Enter o el botón de búsqueda).
+     */
+    #applySearch({ focusFirst = false } = {}) {
+        const query = this.#searchInput?.value ?? "";
+        const normalized = this.#normalize(query.trim());
+
+        if (!normalized) {
+            this.#restoreTree();
+            return;
+        }
+
+        this.#clearCursor();
+        this.#savedOpenStates.clear();
+        for (const details of this.#container.querySelectorAll("details.library-node")) {
+            this.#savedOpenStates.set(details, details.open);
+        }
+
+        const empty = this.#container.querySelector(".library-empty");
+        if (empty) {
+            empty.classList.add("library-search-hidden");
+        }
+
+        for (const child of [...this.#container.children]) {
+            if (child.tagName === "DETAILS") {
+                this.#filterDetails(child, normalized);
+            }
+        }
+
+        if (focusFirst) {
+            const first = this.#getVisibleRows()[0];
+            if (first) {
+                this.#setCursor(first);
+            }
+        }
+    }
+
+    /**
+     * Filtra un nodo <details> y sus descendientes. Devuelve true si el nodo
+     * o alguno de sus descendientes coincide con la consulta.
+     *
+     * @param {HTMLDetailsElement} details Nodo a filtrar.
+     * @param {string} normalized Consulta normalizada.
+     * @returns {boolean} true si el nodo es visible tras el filtro.
+     */
+    #filterDetails(details, normalized) {
+        const label = this.#normalize(
+            details.querySelector(":scope > summary .library-label")?.textContent ?? ""
+        );
+        const ownMatch = label.includes(normalized);
+        const wrapper = details.querySelector(":scope > .library-children");
+        let anyVisible = false;
+
+        if (wrapper) {
+            for (const child of wrapper.children) {
+                if (child.tagName === "DETAILS") {
+                    const childVisible = ownMatch || this.#filterDetails(child, normalized);
+                    child.classList.toggle("library-search-hidden", !childVisible);
+                    if (childVisible) {
+                        anyVisible = true;
+                    }
+                }
+                else if (child.classList?.contains("library-row")) {
+                    const childLabel = this.#normalize(
+                        child.querySelector(".library-label")?.textContent ?? ""
+                    );
+                    const visible = ownMatch || childLabel.includes(normalized);
+                    child.classList.toggle("library-search-hidden", !visible);
+                    if (visible) {
+                        anyVisible = true;
+                    }
+                }
+            }
+        }
+
+        const visible = ownMatch || anyVisible;
+        details.classList.toggle("library-search-hidden", !visible);
+        if (visible) {
+            details.open = true;
+        }
+        return visible;
+    }
+
+    /**
+     * Restaura el árbol a su estado original tras una búsqueda.
+     */
+    #restoreTree() {
+        this.#clearCursor();
+        for (const [details, open] of this.#savedOpenStates) {
+            details.open = open;
+        }
+        this.#savedOpenStates.clear();
+        this.#container.querySelectorAll(".library-search-hidden").forEach(element =>
+            element.classList.remove("library-search-hidden")
+        );
+    }
+
 
 
     /**
@@ -89,6 +495,15 @@ export default class LibraryPanel {
      */
     render() {
 
+        this.#clearCursor();
+        this.#savedOpenStates.clear();
+        if (this.#searchInput) {
+            this.#searchInput.value = "";
+        }
+        if (this.#searchTimer) {
+            clearTimeout(this.#searchTimer);
+            this.#searchTimer = null;
+        }
         this.#favoriteControlsByTrackId.clear();
         this.#buildDirectoryTrackIndex();
         this.#container.replaceChildren();
@@ -398,6 +813,13 @@ export default class LibraryPanel {
      * @param {string} labelText Texto visible de la fila.
      */
     #appendRowContent(row, iconText, labelText) {
+        if (!row.hasAttribute("tabindex")) {
+            row.setAttribute("tabindex", "-1");
+        }
+        if (!row.hasAttribute("role")) {
+            row.setAttribute("role", "treeitem");
+        }
+
         const icon = document.createElement("span");
         icon.className = "library-icon";
         icon.setAttribute("aria-hidden", "true");

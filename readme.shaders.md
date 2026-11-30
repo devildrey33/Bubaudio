@@ -17,10 +17,6 @@ uniform float uBassPeak;
 uniform float uMidPeak;
 uniform float uTreblePeak;
 
-uniform float uBeat;
-uniform float uMidBeat;
-uniform float uTrebleBeat;
-
 uniform float uKick;
 uniform float uSnare;
 uniform float uVoice;
@@ -93,44 +89,23 @@ Estos valores son ideales para animaciones continuas como:
 - Brillo de materiales.
 - Distorsiones suaves.
 
-## Pulsos de transitorios
 
-`uBeat`, `uMidBeat` y `uTrebleBeat` son envolventes breves normalizadas al intervalo `[0, 1]`. Se activan cuando el nivel de su banda sube de forma significativa respecto a su nivel reciente y luego decaen gradualmente.
+### Picos musicales
 
-| Variable | Banda que detecta |
-|----------|-------------------|
-| `uBeat` | Graves. |
-| `uMidBeat` | Medios. |
-| `uTrebleBeat` | Agudos. |
+Además de los niveles continuos de energía, existen detectores de transitorios para bandas generales (graves, medios y agudos) y para elementos musicales específicos.
 
-Estos pulsos no representan un BPM ni cada beat musical: detectan subidas repentinas de energía en cada banda.
-
-Puedes usarlos para disparar:
-
-- Destellos.
-- Escalados.
-- Sacudidas de cámara.
-- Cambios bruscos de color.
-
-## Picos musicales
-
-Además de los pulsos por banda, existen detectores específicos para instrumentos concretos y picos generales de energía para graves, medios y agudos.
-
-Los valores están normalizados entre `[0, 1]` y responden principalmente a transitorios rápidos o máximos recientes de intensidad.
+Los valores están normalizados en el intervalo [0, 1] y reaccionan principalmente a aumentos rápidos de energía.
 
 | Variable | Descripción |
 |----------|-------------|
-| `uBassPeak` | Pico reciente de energía en graves. Ideal para mantener brillo, escalado o efectos visuales incluso después de que el golpe principal haya desaparecido. |
-| `uMidPeak` | Pico reciente de energía en medios. Útil para reforzar elementos reactivos relacionados con melodías, voces e instrumentos principales. |
-| `uTreblePeak` | Pico reciente de energía en agudos. Perfecto para chispas, detalles luminiscentes y partículas persistentes. |
+| `uBassPeak` | Detecta aumentos rápidos de energía en la banda de graves. Ideal para escalados, pulsaciones y efectos reactivos sincronizados con golpes graves. |
+| `uMidPeak` | Detecta aumentos rápidos de energía en la banda de medios. Útil para animaciones ligadas a melodías, guitarras, voces e instrumentos principales. |
+| `uTreblePeak` | Detecta aumentos rápidos de energía en la banda de agudos. Ideal para chispas, detalles brillantes y partículas rápidas. |
 | `uKickPeak` | Pico de energía del bombo. Muy útil para pulsos globales, zooms y flashes. |
 | `uSnarePeak` | Pico de energía de la caja. Ideal para destellos, explosiones y cambios bruscos. |
 | `uVoicePeak` | Pico asociado a voces prominentes. Útil para generar actividad localizada o efectos orgánicos. |
 | `uHiHatPeak` | Pico asociado a platos y hi-hats. Ideal para chispas, partículas y detalles finos. |
 
-Los uniforms `uBassPeak`, `uMidPeak` y `uTreblePeak` funcionan como un sistema de *peak hold*: conservan temporalmente los máximos recientes y descienden gradualmente con el tiempo.
-
-Estos uniforms suelen resultar más útiles para mantener efectos visuales persistentes, mientras que los pulsos (`uBeat`, `uMidBeat`, `uTrebleBeat`) son más adecuados para disparar eventos instantáneos.
 
 Ejemplos:
 
@@ -421,7 +396,7 @@ Esto proporciona mucho más detalle visual en graves y medios.
 | Necesidad | Uniform recomendado |
 |------------|---------------------|
 | Movimiento continuo | `uBass`, `uMid`, `uTreble`, `uKick`, `uVoice` |
-| Latidos globales | `uBeat`, `uKickPeak` |
+| Latidos globales | `uBassPeak`, `uKickPeak` |
 | Destellos | `uSnarePeak` |
 | Actividad neuronal | `uVoice`, `uVoicePeak` |
 | Chispas y detalles finos | `uHiHat`, `uHiHatPeak` |

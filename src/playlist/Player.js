@@ -12,6 +12,9 @@
 // Player
 import PlaybackQueue from "./PlaybackQueue.js";
 
+// Modos de fin de cola que ejecutan una acción en lugar de generar una lista.
+const QUEUE_END_ACTION_MODES = ["closePlayer", "shutdownWindows"];
+
 //const PREVIOUS_RESTART_THRESHOLD_SECONDS = 3;
 
 /**
@@ -199,6 +202,70 @@ export default class Player extends EventTarget {
             (this.queue.count === 0 || this.#queueFinished)
         ) {
             await this.#playQueueEndFactory();
+        }
+    }
+
+    /**
+     * Programa una acción asíncrona que se ejecutará cuando la cola llegue a
+     * su fin. Los modos aceptados son acciones de fin de sesión (cerrar el
+     * reproductor o apagar Windows); la selección concreta la realiza la
+     * acción.
+     *
+     * @param {"closePlayer"|"shutdownWindows"} mode Tipo de acción.
+     * @param {Function} action Función asíncrona que ejecuta la acción.
+     * @param {object} options Opciones para ejecutar inmediatamente si no hay
+     * pistas o la cola ya terminó.
+     */
+    async setQueueEndAction(mode, action, { generateIfEmpty = true } = {}) {
+        if (!QUEUE_END_ACTION_MODES.includes(mode)) {
+            throw new RangeError(`Modo de acción no válido: ${mode}`);
+        }
+
+        if (typeof action !== "function") {
+            throw new TypeError("Player: action debe ser una función");
+        }
+
+        this.#queueEndMode = mode;
+        this.#queueEndFactory = action;
+
+        this.dispatchEvent(new CustomEvent("repeatchange", {
+            detail: {
+                repeatMode: this.queue.repeatMode,
+                queueEndMode: mode
+            }
+        }));
+
+        if (
+            generateIfEmpty &&
+            (this.queue.count === 0 || this.#queueFinished)
+        ) {
+            await this.#runQueueEndAction();
+        }
+    }
+
+    /**
+     * Ejecuta la acción actualmente registrada. Detiene el audio y marca la
+     * cola como finalizada antes de ejecutarla; al terminar (o fallar) limpia
+     * el modo correspondiente.
+     *
+     * @private
+     */
+    async #runQueueEndAction() {
+        const action = this.#queueEndFactory;
+        const mode = this.#queueEndMode;
+
+        if (!action || !mode) {
+            return;
+        }
+
+        this.#queueFinished = true;
+        this.stop();
+
+        try {
+            await action();
+        }
+        finally {
+            this.#clearQueueEndMode(mode, action);
         }
     }
 
@@ -415,14 +482,23 @@ export default class Player extends EventTarget {
     async next() {
 
         if (this.#queueEndFactory && this.queue.isAtEnd) {
+            const isActionMode = QUEUE_END_ACTION_MODES.includes(this.#queueEndMode);
+
             try {
-                await this.#playQueueEndFactory();
+                if (isActionMode) {
+                    await this.#runQueueEndAction();
+                }
+                else {
+                    await this.#playQueueEndFactory();
+                }
             }
             catch (error) {
-                console.error("Player: no se pudo generar la lista pendiente", error);
-                this.dispatchEvent(new CustomEvent("queuegenerationerror", {
-                    detail: { error }
-                }));
+                console.error("Player: no se pudo ejecutar la acción pendiente", error);
+                if (!isActionMode) {
+                    this.dispatchEvent(new CustomEvent("queuegenerationerror", {
+                        detail: { error }
+                    }));
+                }
             }
 
             return;

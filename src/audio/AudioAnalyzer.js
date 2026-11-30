@@ -9,6 +9,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/
  */
 import { readFile } from "@tauri-apps/plugin-fs";
+import BpmAnalyzer from "./BpmAnalyzer.js";
 
 /**
  * Reproduce audio local y expone muestras para el visualizador.
@@ -18,6 +19,12 @@ import { readFile } from "@tauri-apps/plugin-fs";
  * forma de onda, además de calcular niveles suavizados para graves, medios,
  * agudos y volumen. También genera pulsos breves cuando detecta una subida
  * relativa e inesperada en graves, medios o agudos.
+ *
+ * El BPM se calcula offline en un Web Worker (bpmWorker.js) al cargar la
+ * pista, a través de BpmAnalyzer: decodifica el archivo, calcula la
+ * envolvente de onset y aplica autocorrelación para estimar el intervalo
+ * de beat. Los valores de BPM, confianza y fase se actualizan cuando el
+ * worker responde.
  *
  * Los valores de nivel se normalizan entre 0 y 1, pero representan los bytes
  * del analizador Web Audio; no son porcentajes de potencia acústica.
@@ -58,6 +65,12 @@ export default class AudioAnalyzer {
     static TRANSIENT_REARM_RATIO = 0.25;
 //    static TRANSIENT_REARM_RATIO = 0.5;
 
+    // =========================================================================
+    // BPM (análisis offline en Web Worker)
+    // =========================================================================
+
+    // Intervalo por defecto del beat (ms) cuando aún no se conoce el BPM.
+    static DEFAULT_BEAT_INTERVAL_MS = 500;
 
     // Contexto y nodos de Web Audio API:
     // HTMLAudioElement -> MediaElementAudioSourceNode -> AnalyserNode -> salida.
@@ -147,25 +160,27 @@ export default class AudioAnalyzer {
     #flux = 0.0;
     // Centro de gravedad espectral normalizado (0-1)
     #centroid = 0.0;    
+    #centroidPeak = 0.0;
 
     // =========================================================================
-    // BPM
+    // BPM (análisis offline en Web Worker)
     // =========================================================================
-    // BPM estimados de la canción.
+    // BPM estimado de la canción (0 = aún no calculado).
     #bpm = 0;
-    // Fase normalizada del beat actual (0..1)
-    #beatPhase = 0;
-    // Instantes de los últimos beats detectados.
-    #beatTimes = [];
-    // Último beat válido detectado.
-    #lastBeatTime = 0;
     // Duración media del beat en milisegundos.
-    #beatInterval = 500;    
+    #beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
+    // Confianza del pico de autocorrelación del último cálculo (0..1).
+    #bpmConfidence = 0;
+    // Tonalidad estimada offline (null = aún no calculada).
+    #key = null;
+    #mode = null;
+    // Confianza de la tonalidad (0..1).
+    #keyConfidence = 0;
+    // Analizador offline de BPM (Web Worker).
+    #bpmAnalyzer = null;
 
     // URL temporal asociada al Blob del archivo actualmente cargado.
     #blobUrl = null;
-
-    // Beats Per Minute
 
 
     /**
@@ -183,6 +198,8 @@ export default class AudioAnalyzer {
         this.#fftSize = fftSize;
 
         this.#audioContext = new AudioContext();
+
+        this.#bpmAnalyzer = new BpmAnalyzer(this.#audioContext);
 
         this.#audioElement = new Audio();
 
@@ -262,6 +279,41 @@ export default class AudioAnalyzer {
         this.#blobUrl = URL.createObjectURL(blob);
         this.#audioElement.src = this.#blobUrl;
         this.#audioElement.load();
+
+        // Lanzar el análisis offline de BPM en un Web Worker.
+        this.#startBpmAnalysis(data);
+    }
+
+    /**
+     * Inicia el análisis offline de BPM en un Web Worker.
+     *
+     * Delega el ciclo de vida del worker a BpmAnalyzer. El resultado se
+     * aplica a los campos internos cuando el worker responde.
+     *
+     * @param {Uint8Array} data Bytes del archivo de audio.
+     */
+    #startBpmAnalysis(data) {
+        this.#bpmAnalyzer.analyze(
+            data,
+            ({ bpm, confidence, interval, key, mode, keyConfidence }) => {
+                this.#bpm = bpm;
+                this.#beatInterval = interval;
+                this.#bpmConfidence = confidence;
+                this.#key = key;
+                this.#mode = mode;
+                this.#keyConfidence = keyConfidence;
+            },
+            (err) => {
+                console.warn("BPM analysis failed:", err);
+            }
+        );
+    }
+
+    /** Termina el analizador de BPM si existe. */
+    #terminateBpmWorker() {
+        if (this.#bpmAnalyzer) {
+            this.#bpmAnalyzer.terminate();
+        }
     }
 
 
@@ -342,214 +394,171 @@ export default class AudioAnalyzer {
         if (!this.#analyser) {
             return;
         }
-        const now = performance.now();
 
-        // Estos métodos escriben en los TypedArrays proporcionados.
-        this.#analyser.getByteFrequencyData(this.#fftData);
-
-        // ======================================================
-        // Spectral Flux
-        // ======================================================
-        const flux = this.#calculateFlux();
-        this.#flux = this.#envelope(this.#flux, flux, 0.35, 0.08);
-
-        // ======================================================
-        // Spectral Centroid
-        // ======================================================
-        const centroid = this.#calculateCentroid();
-        this.#centroid = this.#envelope(this.#centroid, centroid, 0.15, 0.08);
-
-        
+        this.#readAudioFrame();
+        this.#updateSpectralMetrics();
         this.#updateFftHistory();
         this.#analyser.getByteTimeDomainData(this.#timeData);
 
-        // Medias normalizadas de los bins que corresponden a cada intervalo Hz.
-        const bass = this.#averageBand(AudioAnalyzer.BASS_MIN, AudioAnalyzer.BASS_MAX);
+        const levels = this.#readAudioLevels();
+        const musicalBands = this.#readMusicalBands();
+        const previousEnvelopes = this.#updateMusicalEnvelopes(musicalBands);
 
-        const mid = this.#averageBand(AudioAnalyzer.MID_MIN, AudioAnalyzer.MID_MAX);
-        const treble = this.#averageBand(AudioAnalyzer.TREBLE_MIN, AudioAnalyzer.TREBLE_MAX);
-        const volume = this.#computeVolume();
+        this.#updateSmoothedLevels(levels, musicalBands);
+        this.#updateTransientPeaks(levels, musicalBands, previousEnvelopes);
+    }
 
-        // ---------------------------------------------------------
-        // Bandas musicales específicas
-        // ---------------------------------------------------------
+    /** Lee el espectro de frecuencia del frame actual. */
+    #readAudioFrame() {
+        this.#analyser.getByteFrequencyData(this.#fftData);
+    }
 
-        const kick = this.#averageBand(40, 100);
-        const snare = this.#averageBand(150, 300);
-        const voice = this.#averageBand(500, 3000);
-        const hihat = this.#averageBand(6000, 12000);     
-                
-        // ---------------------------------------------------------
-        // Attack / Release envelope
-        //
-        // Attack rápido para capturar golpes.
-        // Release lento para estabilizar la señal.
-        // ---------------------------------------------------------
-        const previousKickEnv   = this.#kickEnv;
-        const previousSnareEnv  = this.#snareEnv;
-        const previousVoiceEnv  = this.#voiceEnv;
-        const previousHihatEnv  = this.#hihatEnv;
+    /** Actualiza las métricas globales calculadas a partir del espectro. */
+    #updateSpectralMetrics() {
+        const flux = this.#calculateFlux();
+        this.#flux = this.#envelope(this.#flux, flux, 0.35, 0.08);
+
+        const previousCentroid = this.#centroid;
+
+        const centroid = this.#calculateCentroid();
+
+        this.#centroid = this.#envelope(this.#centroid, centroid, 0.15, 0.08);
+        const centroidChange = Math.abs(this.#centroid - previousCentroid);
+        const centroidTransient = Math.min(1.0, centroidChange * 50.0);
+        this.#centroidPeak = Math.max(centroidTransient, this.#centroidPeak * 0.90);
+    }
+
+    /** Obtiene los niveles generales de graves, medios, agudos y volumen. */
+    #readAudioLevels() {
+        return {
+            bass: this.#averageBand(AudioAnalyzer.BASS_MIN, AudioAnalyzer.BASS_MAX),
+            mid: this.#averageBand(AudioAnalyzer.MID_MIN, AudioAnalyzer.MID_MAX),
+            treble: this.#averageBand(AudioAnalyzer.TREBLE_MIN, AudioAnalyzer.TREBLE_MAX),
+            volume: this.#computeVolume(),
+        };
+    }
+
+    /** Obtiene las bandas musicales específicas usadas por los visualizadores. */
+    #readMusicalBands() {
+        return {
+            kick: this.#averageBand(40, 100),
+            snare: this.#averageBand(150, 300),
+            voice: this.#averageBand(500, 3000),
+            hihat: this.#averageBand(6000, 12000),
+        };
+    }
+
+    /** Actualiza las envolventes attack/release y devuelve sus valores anteriores. */
+    #updateMusicalEnvelopes({ kick, snare, voice, hihat }) {
+        const previous = {
+            kick: this.#kickEnv,
+            snare: this.#snareEnv,
+            voice: this.#voiceEnv,
+            hihat: this.#hihatEnv,
+        };
 
         this.#kickEnv = this.#envelope(this.#kickEnv, kick, 0.65, 0.04);
         this.#snareEnv = this.#envelope(this.#snareEnv, snare, 0.65, 0.04);
         this.#voiceEnv = this.#envelope(this.#voiceEnv, voice, 0.65, 0.04);
-        this.#hihatEnv = this.#envelope(this.#hihatEnv, hihat, 0.65, 0.04);        
+        this.#hihatEnv = this.#envelope(this.#hihatEnv, hihat, 0.65, 0.04);
 
+        return previous;
+    }
 
+    /** Aplica el suavizado público a los niveles generales y musicales. */
+    #updateSmoothedLevels({ bass, mid, treble, volume }, { kick, snare, voice, hihat }) {
+        const smoothing = AudioAnalyzer.SMOOTHING;
 
-        // Suavizado exponencial: cada nivel retiene el 80% del valor anterior
-        // y añade el 20% de la muestra nueva. Así se reducen vibraciones en UI
-        // sin imponer el mismo retardo al detector de transitorios.
-        this.#bass += (bass - this.#bass) * AudioAnalyzer.SMOOTHING;
-        this.#mid += (mid - this.#mid) * AudioAnalyzer.SMOOTHING;
-        this.#treble += (treble - this.#treble) * AudioAnalyzer.SMOOTHING;
-        this.#volume += (volume - this.#volume) * AudioAnalyzer.SMOOTHING;
+        this.#bass += (bass - this.#bass) * smoothing;
+        this.#mid += (mid - this.#mid) * smoothing;
+        this.#treble += (treble - this.#treble) * smoothing;
+        this.#volume += (volume - this.#volume) * smoothing;
 
+        this.#initializeBaselinesIfNeeded({ bass, mid, treble });
+
+        this.#kick += (this.#kickEnv - this.#kick) * smoothing;
+        this.#snare += (this.#snareEnv - this.#snare) * smoothing;
+        this.#voice += (this.#voiceEnv - this.#voice) * smoothing;
+        this.#hihat += (this.#hihatEnv - this.#hihat) * smoothing;
+    }
+
+    /** Inicializa las referencias transitorias con el primer frame disponible. */
+    #initializeBaselinesIfNeeded({ bass, mid, treble }) {
         if (this.#bassBaseline === 0 && this.#midBaseline === 0 && this.#trebleBaseline === 0) {
             this.#bassBaseline = bass;
             this.#midBaseline = mid;
             this.#trebleBaseline = treble;
         }
-
-        // ---------------------------------------------------------
-        // Valores suavizados para shaders
-        // ---------------------------------------------------------
-
-        this.#kick += (this.#kickEnv - this.#kick) * AudioAnalyzer.SMOOTHING;
-        this.#snare += (this.#snareEnv - this.#snare) * AudioAnalyzer.SMOOTHING;
-        this.#voice += (this.#voiceEnv - this.#voice) * AudioAnalyzer.SMOOTHING;
-        this.#hihat += (this.#hihatEnv - this.#hihat) * AudioAnalyzer.SMOOTHING;        
-
-        // Solo interesan subidas; las bajadas se usan para permitir que el
-        // detector vuelva a armarse.
-        
-
-        if (this.#beatInterval > 0) {
-            this.#beatPhase = ((now - this.#lastBeatTime) / this.#beatInterval);
-            this.#beatPhase = Math.max(0, Math.min(1, this.#beatPhase));
-        }        
-        // ---------------------------------------------------------
-        // Transitorios musicales
-        //
-        // Detecta aumentos rápidos respecto a la envolvente.
-        // ---------------------------------------------------------
-        //        const kickTransient = Math.max(0, kick - this.#kickEnv);
-        // ---------------------------------------------------------
-        const bassChange   = Math.max(0, bass   - this.#bassBaseline);
-        const midChange    = Math.max(0, mid    - this.#midBaseline);
-        const trebleChange = Math.max(0, treble - this.#trebleBaseline);
-
-        const bassThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#bassBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-
-        const midThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#midBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-
-        const trebleThreshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            this.#trebleBaseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-                
-        // Peaks de bandas basados en baseline adaptativo
-        // ---------------------------------------------------------
-
-        const bassPeakSignal = Math.max(0.0, bassChange - bassThreshold);
-        const midPeakSignal = Math.max(0.0, midChange - midThreshold);
-        const treblePeakSignal = Math.max(0.0, trebleChange - trebleThreshold);
-        const bassPeakValue = Math.min(1.0, bassPeakSignal / bassThreshold);
-        const midPeakValue = Math.min(1.0, midPeakSignal / midThreshold);
-        const treblePeakValue = Math.min(1.0, treblePeakSignal / trebleThreshold);
-        
-/*const bassPeakValue =    Math.min(1.0, bassPeakSignal * 4.0);
-const midPeakValue =    Math.min(1.0, midPeakSignal * 4.0);
-const treblePeakValue =    Math.min(1.0, treblePeakSignal * 4.0);       */
-
-        this.#bassBaseline += (bass - this.#bassBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        this.#midBaseline += (mid - this.#midBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        this.#trebleBaseline += (treble - this.#trebleBaseline) * AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        // ---------------------------------------------------------
-        // Transitorios musicales
-        // ---------------------------------------------------------
-
-        const kickTransient = Math.max(0, kick - previousKickEnv);
-        const snareTransient = Math.max(0, snare - previousSnareEnv);
-        const voiceTransient = Math.max(0, voice - previousVoiceEnv);
-        const hihatTransient = Math.max(0, hihat - previousHihatEnv);
-
-        // ---------------------------------------------------------
-        // Peaks para shaders
-        // ---------------------------------------------------------
-
-        this.#bassPeak = Math.max(bassPeakValue, this.#bassPeak * 0.90);
-        this.#midPeak = Math.max(midPeakValue, this.#midPeak * 0.90);
-        this.#treblePeak = Math.max(treblePeakValue, this.#treblePeak * 0.90);
-        this.#kickPeak = Math.max(kickTransient, this.#kickPeak * 0.90);
-        this.#snarePeak = Math.max(snareTransient, this.#snarePeak * 0.90);
-        this.#voicePeak = Math.max(voiceTransient, this.#voicePeak * 0.90);
-        this.#hihatPeak = Math.max(hihatTransient, this.#hihatPeak * 0.90);
-
-        this.#kickPeak = Math.max(kickTransient, this.#kickPeak * 0.90);
-        this.#snarePeak = Math.max(snareTransient, this.#snarePeak * 0.90);
-        this.#voicePeak = Math.max(voiceTransient, this.#voicePeak * 0.90);
-        this.#hihatPeak = Math.max(hihatTransient, this.#hihatPeak * 0.90);
-
-
     }
 
     /**
-     * Registra un nuevo beat y recalcula el BPM estimado.
-     *
-     * Se utilizan los últimos intervalos detectados para
-     * suavizar la estimación y evitar saltos bruscos.
+     * Reinicia el estado de BPM.
+     * Se llama al cargar o detener una pista para que la nueva pista no
+     * herede el BPM de la anterior.
      */
-    #registerBeat(now) {
-/*        // Evitar dobles disparos muy seguidos.
-        if (now - this.#lastBeatTime < 250) {
-            return;
-        }
-
-        this.#lastBeatTime = now;
-
-        this.#beatTimes.push(now);
-
-        // Conservamos los últimos 16 beats.
-        if (this.#beatTimes.length > 16) {
-            this.#beatTimes.shift();
-        }
-
-        if (this.#beatTimes.length >= 4) {
-            let total = 0;
-
-            for (let i = 1; i < this.#beatTimes.length; i++) {
-                total += this.#beatTimes[i] - this.#beatTimes[i - 1];
-            }
-
-            this.#beatInterval = total / (this.#beatTimes.length - 1);
-
-            let bpm = 60000 / this.#beatInterval;
-
-            // Muchos detectores capturan medio tempo.
-            if (bpm < 90) {
-                bpm *= 2;
-            }
-
-            // Limitar a rangos razonables.
-            if (bpm >= 50 && bpm <= 220) {
-                this.#bpm += (bpm - this.#bpm) * 0.15;
-            }
-
-            console.log(
-                "BPM:",
-                Math.round(this.#bpm),
-                "interval:",
-                Math.round(this.#beatInterval)
-            );
-        }*/
+    #resetBpmState() {
+        this.#bpm = 0;
+        this.#beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
+        this.#bpmConfidence = 0;
+        this.#key = null;
+        this.#mode = null;
+        this.#keyConfidence = 0;
     }
+
+    /** Calcula cambios de bandas, actualiza baselines y refresca todos los picos. */
+    #updateTransientPeaks(levels, musicalBands, previousEnvelopes) {
+        const peakValues = this.#calculateBandPeakValues(levels);
+        this.#updateBaselines(levels);
+
+        const musicalTransients = {
+            kick: Math.max(0, musicalBands.kick - previousEnvelopes.kick),
+            snare: Math.max(0, musicalBands.snare - previousEnvelopes.snare),
+            voice: Math.max(0, musicalBands.voice - previousEnvelopes.voice),
+            hihat: Math.max(0, musicalBands.hihat - previousEnvelopes.hihat),
+        };
+
+        this.#bassPeak = Math.max(peakValues.bass, this.#bassPeak * 0.90);
+        this.#midPeak = Math.max(peakValues.mid, this.#midPeak * 0.90);
+        this.#treblePeak = Math.max(peakValues.treble, this.#treblePeak * 0.90);
+        this.#kickPeak = Math.max(musicalTransients.kick, this.#kickPeak * 0.90);
+        this.#snarePeak = Math.max(musicalTransients.snare, this.#snarePeak * 0.90);
+        this.#voicePeak = Math.max(musicalTransients.voice, this.#voicePeak * 0.90);
+        this.#hihatPeak = Math.max(musicalTransients.hihat, this.#hihatPeak * 0.90);
+    }
+
+    /** Calcula la intensidad normalizada de los picos de bandas generales. */
+    #calculateBandPeakValues({ bass, mid, treble }) {
+        const changes = {
+            bass: Math.max(0, bass - this.#bassBaseline),
+            mid: Math.max(0, mid - this.#midBaseline),
+            treble: Math.max(0, treble - this.#trebleBaseline),
+        };
+
+        return {
+            bass: this.#peakValue(changes.bass, this.#bassBaseline),
+            mid: this.#peakValue(changes.mid, this.#midBaseline),
+            treble: this.#peakValue(changes.treble, this.#trebleBaseline),
+        };
+    }
+
+    /** Convierte el cambio de una banda en un pico relativo limitado a 0..1. */
+    #peakValue(change, baseline) {
+        const threshold = Math.max(
+            AudioAnalyzer.TRANSIENT_MIN_DELTA,
+            baseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
+        );
+        const peakSignal = Math.max(0, change - threshold);
+        return Math.min(1, peakSignal / threshold);
+    }
+
+    /** Hace avanzar lentamente las referencias usadas por el detector transitorio. */
+    #updateBaselines({ bass, mid, treble }) {
+        const smoothing = AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
+        this.#bassBaseline += (bass - this.#bassBaseline) * smoothing;
+        this.#midBaseline += (mid - this.#midBaseline) * smoothing;
+        this.#trebleBaseline += (treble - this.#trebleBaseline) * smoothing;
+    }
+
     /**
      * Convierte el exceso sobre el umbral en la amplitud del pulso.
      *
@@ -632,6 +641,8 @@ const treblePeakValue =    Math.min(1.0, treblePeakSignal * 4.0);       */
     async destroy() {
         this.pause();
 
+        this.#terminateBpmWorker();
+
         if (this.#blobUrl !== null) {
             URL.revokeObjectURL(
                 this.#blobUrl
@@ -656,6 +667,8 @@ const treblePeakValue =    Math.min(1.0, treblePeakSignal * 4.0);       */
 
         this.#audioElement.pause();
         this.#audioElement.currentTime = 0;
+        this.#terminateBpmWorker();
+        this.#resetBpmState();
     }
 
 
@@ -839,11 +852,58 @@ const treblePeakValue =    Math.min(1.0, treblePeakSignal * 4.0);       */
     }
 
     /**
+     * Confianza del pico de autocorrelación del último cálculo de BPM (0..1).
+     * Valores altos indican un BPM estable; valores bajos indican que la
+     * estimación es incierta.
+     */
+    get beatConfidence() {
+        return this.#bpmConfidence;
+    }
+
+    /**
+     * Tonalidad estimada offline (p. ej. "C", "A").
+     * null = aún no calculada o no disponible.
+     */
+    get key() {
+        return this.#key;
+    }
+
+    /**
+     * Modo de la tonalidad estimada ("major" o "minor").
+     * null = aún no calculado o no disponible.
+     */
+    get mode() {
+        return this.#mode;
+    }
+
+    /**
+     * Confianza de la tonalidad estimada (0..1).
+     * Valores altos indican una tonalidad clara; valores bajos indican
+     * que la estimación es incierta.
+     */
+    get keyConfidence() {
+        return this.#keyConfidence;
+    }
+
+    /**
      * Fase actual del beat.
      *
      * 0.0 = beat recién detectado
      * 1.0 = próximo beat esperado
+     *
+     * Se deriva de la posición del elemento de audio y del intervalo de
+     * beat estimado offline; no depende de detección en tiempo real.
      */
-    get beatPhase() { return this.#beatPhase; }    
+    get beatPhase() {
+        if (this.#beatInterval <= 0 || this.#bpm <= 0 || !this.#audioElement) {
+            return 0;
+        }
+        const intervalSec = this.#beatInterval / 1000;
+        return (this.#audioElement.currentTime / intervalSec) % 1;
+    }
+
+    get centroidPeak() {
+        return this.#centroidPeak;
+    }
 }
 

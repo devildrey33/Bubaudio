@@ -133,7 +133,11 @@ export default class PlayerControls {
         this.#player.addEventListener("repeatchange", () => {
             this.#settings.repeat =
                 this.#player.queue.repeatMode !== "none";
-            this.#settings.queueEndMode = this.#player.queueEndMode;
+            // Las acciones de fin de cola (apagar reproductor/Windows) no se
+            // persisten; solo se guarda la generación de lista.
+            const mode = this.#player.queueEndMode;
+            this.#settings.queueEndMode =
+                ["artist", "album", "tracks50"].includes(mode) ? mode : null;
             this.#updateRepeatButton();
         });
         this.#player.addEventListener("queuegenerationerror", (event) => {
@@ -261,7 +265,9 @@ export default class PlayerControls {
             },
             {
                 label: "Generar lista al terminar",
-                icon: queueEndMode !== null ? "✓" : "▤",
+                icon: ["artist", "album", "tracks50"].includes(queueEndMode)
+                    ? "✓"
+                    : "▤",
                 children: [
                     {
                         label: "Grupo aleatorio",
@@ -297,13 +303,19 @@ export default class PlayerControls {
             },
             {
                 label: "Apagar reproductor",
-                icon: "⏻",
-                action: () => this.#closePlayer()
+                icon: queueEndMode === "closePlayer" ? "✓" : "⏻",
+                action: () => this.#setQueueEndAction(
+                    "closePlayer",
+                    () => this.#closePlayer()
+                )
             },
             {
                 label: "Apagar Windows...",
-                icon: "🖥",
-                action: () => this.#scheduleWindowsShutdown()
+                icon: queueEndMode === "shutdownWindows" ? "✓" : "🖥",
+                action: () => this.#setQueueEndAction(
+                    "shutdownWindows",
+                    () => this.#scheduleWindowsShutdown()
+                )
             }
         ], document.getElementById("controls-trigger"));
     }
@@ -338,6 +350,21 @@ export default class PlayerControls {
                 option.factory,
                 option.description,
                 false
+            );
+        }
+    }
+
+    async #setQueueEndAction(mode, action, generateIfEmpty = true) {
+        try {
+            await this.#player.setQueueEndAction(mode, action, { generateIfEmpty });
+        }
+        catch (error) {
+            console.error(
+                `No se pudo programar la acción de fin de cola: ${mode}`,
+                error
+            );
+            window.alert(
+                `No se pudo programar la acción de fin de cola: ${String(error)}`
             );
         }
     }
