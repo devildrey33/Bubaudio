@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="./src/ui/optionsPanel.css">
     <link rel="stylesheet" href="./src/ui/themes.css">
     <link rel="stylesheet" href="./src/ui/panelResize.css">
+    <link rel="stylesheet" href="./src/ui/volumePanel.css">
 </head>
 
 <body>
@@ -56,6 +57,15 @@
     <div id="random-list-tooltip" aria-live="polite">
         <div class="random-list-tooltip-title">Lista aleatoria generada</div>
         <div id="random-list-tooltip-label"></div>
+    </div>
+
+    <!-- Panel de volumen (rueda del mouse) -->
+    <div id="volume-panel" aria-live="polite">
+        <div id="volume-panel-icon" aria-hidden="true">🔊</div>
+        <div id="volume-panel-bar">
+            <div id="volume-panel-fill"></div>
+        </div>
+        <div id="volume-panel-percent">100%</div>
     </div>
 
     <div id="library-scan-overlay" hidden>

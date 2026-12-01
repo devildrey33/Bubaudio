@@ -1,3 +1,5 @@
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+
 import ContextMenu from "./ContextMenu.js";
 
 export default class QueuePanel {
@@ -24,6 +26,8 @@ export default class QueuePanel {
     #saveStatus;
     #saveCancelButton;
     #onSavePlaylist;
+    #onShowInLibrary;
+    #contextMenu;
     #artistSuggestions = [];
     #albumSuggestions = [];
 
@@ -35,6 +39,7 @@ export default class QueuePanel {
             ? { containerId: options }
             : options;
         this.#onSavePlaylist = config.onSavePlaylist ?? null;
+        this.#onShowInLibrary = config.onShowInLibrary ?? null;
         const containerId = config.containerId ?? "queue-list";
         this.#container = document.getElementById(containerId);
 
@@ -88,6 +93,14 @@ export default class QueuePanel {
         this.#generateButton.addEventListener("click", () => {
             this.#openGenerateMenu();
         });
+        this.#contextMenu = new ContextMenu();
+        this.#contextMenu.attach(
+            this.#container,
+            event => this.#getContextMenuItems(event),
+            {
+                keepOpenElement: this.#container.closest("#queue-panel")
+            }
+        );
         this.#saveButton.addEventListener("click", () => {
             this.#openSavePlaylistDialog();
         });
@@ -713,6 +726,100 @@ export default class QueuePanel {
             );
             window.alert(
                 `No se pudo reproducir la canción: ${String(error)}`
+            );
+        }
+    }
+
+    #getContextMenuItems(event) {
+        const row = event.target instanceof Element
+            ? event.target.closest(".queue-item")
+            : null;
+
+        if (!row || !this.#container.contains(row)) {
+            return [];
+        }
+
+        const queueId = row.dataset.queueId;
+
+        // Si la fila pulsada no forma parte de la selección actual, la convierte
+        // en la única selección (comportamiento habitual de los exploradores).
+        if (!this.#selectedQueueIds.has(queueId)) {
+            this.#selectedQueueIds = new Set([queueId]);
+            this.#focusedQueueId = queueId;
+            this.#selectionAnchorQueueId = queueId;
+            this.#updateFocusedItem();
+        }
+
+        const selectedItems = this.#queue.orderedItems.filter(item =>
+            this.#selectedQueueIds.has(item.queueId)
+        );
+
+        if (selectedItems.length === 0) {
+            return [];
+        }
+
+        // En multiselección solo se permite eliminar.
+        if (selectedItems.length > 1) {
+            return [
+                {
+                    label: "Eliminar",
+                    icon: "🗑",
+                    action: () => this.#removeSelectedQueueItems()
+                }
+            ];
+        }
+
+        const track = selectedItems[0].track;
+
+        return [
+            {
+                label: "Mostrar en librería",
+                icon: "📚",
+                action: () => this.#showTrackInLibrary(track)
+            },
+            {
+                label: "Abrir directorio",
+                icon: "📂",
+                action: () => this.#openTrackDirectory(track)
+            },
+            {
+                label: "Eliminar",
+                icon: "🗑",
+                action: () => this.#removeSelectedQueueItems()
+            }
+        ];
+    }
+
+    async #showTrackInLibrary(track) {
+        if (!this.#onShowInLibrary) {
+            console.warn(
+                "QueuePanel: no hay callback 'Mostrar en librería' configurado"
+            );
+            return;
+        }
+
+        try {
+            await this.#onShowInLibrary(track);
+        }
+        catch (error) {
+            console.error(
+                `QueuePanel: no se pudo mostrar '${track.title}' en la librería`,
+                error
+            );
+            window.alert(
+                `No se pudo mostrar la canción en la librería: ${String(error)}`
+            );
+        }
+    }
+
+    async #openTrackDirectory(track) {
+        try {
+            await revealItemInDir(track.path);
+        }
+        catch (error) {
+            console.error(
+                `QueuePanel: no se pudo abrir el directorio de '${track.title}'`,
+                error
             );
         }
     }

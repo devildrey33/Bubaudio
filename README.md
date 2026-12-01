@@ -103,19 +103,22 @@ Implementado:
   - [x] Detectar bombo, caja, voz y charles
   - [x] Espectrograma
   - [x] Flux y centroid
+  - [x] Detector de Bpm funcional en un segundo thread
 - [x] Selector de shaders
 - [x] Busqueda en la librería
   - [x] Teclado en la librería : cursores y letras
+- [x] Fijar paneles de la librería y lista de canciones
+- [x] El volumen ahora se sube y baja con la rueda mientras estes en la visualizacion y en los controles.
+
 
 
 
 En desarrollo (TODO) : 
-- [ ] Actualizaciones automáticas
+- [ ] Actualizaciones automáticas (OJO que necesitare clave privada y que no se alada al repo)
+- [ ] Ecualizador
 - [ ] Añadir url de internet a la queue (hay que vigilar porque actualmente abro las canciones del HD mediante un blob)
 - [ ]  - DILEMA!! : Seria muy complicado hacer listas con spotify y o algun otro servicio de streaming de audio?
 - [ ]     - Se puede pero no es facil, no hay acceso al FFT y habria que mirar el FFT general del SO.
-- [ ] Ecualizador
-- [ ]  - Volver a probar el tema de los BPM
 - [ ] Visualizador de escenas complejas Threejs (ahora mismo es un three.js con un plano2D simple)
 - [ ]  - Utilizar nueva API de THREE.js (uff si yo me he enterado hace 2 dias... no auguro nada facil el cambio... pero es ULTRA necesario para TSL)
 - [ ]  - TSL (SUPER IMPORTANTE PARA ESCENAS MAS DETALLADAS)

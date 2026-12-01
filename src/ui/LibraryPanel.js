@@ -1347,6 +1347,44 @@ export default class LibraryPanel {
     }
 
     /**
+     * Muestra una pista en el árbol: limpia la búsqueda, abre los nodos
+     * antecesores, desplaza la vista y enfoca la fila correspondiente.
+     *
+     * @param {object} track Pista que se quiere mostrar.
+     */
+    revealTrack(track) {
+        if (!track || !track.id) {
+            return;
+        }
+
+        if (this.#searchInput && this.#searchInput.value.trim()) {
+            this.#searchInput.value = "";
+            this.#applySearch();
+        }
+
+        const row = this.#container.querySelector(
+            `[data-library-type="track"][data-library-id="${track.id}"]`
+        );
+
+        if (!row) {
+            console.warn(
+                `LibraryPanel: no se encontró la pista '${track.id}' en el árbol`
+            );
+            return;
+        }
+
+        let element = row.parentElement;
+        while (element && element !== this.#container) {
+            if (element.tagName === "DETAILS") {
+                element.open = true;
+            }
+            element = element.parentElement;
+        }
+
+        this.#setCursor(row);
+    }
+
+    /**
      * Actualiza el panel completo después de cambios estructurales, por ejemplo
      * al crear o eliminar una lista guardada.
      */

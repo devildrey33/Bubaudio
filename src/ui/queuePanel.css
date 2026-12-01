@@ -29,7 +29,7 @@
     flex-direction: column;
     color: #e5eaf1;
     font-family: "Segoe UI", sans-serif;
-    background: rgba(17, 20, 26, 0.94);
+    background: rgba(17, 20, 26, 0.74);
     border-left: 1px solid rgba(151, 170, 194, 0.2);
     box-shadow: -12px 0 32px rgba(0, 0, 0, 0.32);
     transition: right 0.25s ease;

@@ -11,6 +11,7 @@ import LibraryPanel             from "./ui/LibraryPanel.js";
 import AudioDebugPanel          from "./ui/AudioDebugPanel.js";
 import NowPlayingTooltip        from "./ui/NowPlayingTooltip.js";
 import RandomListTooltip        from "./ui/RandomListTooltip.js";
+import VolumePanel               from "./ui/VolumePanel.js";
 import LibraryScanProgressPanel from "./ui/LibraryScanProgressPanel.js";
 import OptionsPanel             from "./ui/OptionsPanel.js";
 import PanelResizeController    from "./ui/PanelResizeController.js";
@@ -98,6 +99,7 @@ export default class Application {
         this.renderer                   = null;
         this.nowPlayingTooltip          = null;
         this.randomListTooltip          = null;
+        this.volumePanel                = null;
         this.libraryScanProgressPanel   = null;
         this.optionsPanel               = null;
         this.libraryPanelResizer        = null;
@@ -262,7 +264,8 @@ export default class Application {
         );
 
         this.panelQueue = new QueuePanel(this.player, this.library, {
-            onSavePlaylist: name => this.#saveCurrentPlaylist(name)
+            onSavePlaylist: name => this.#saveCurrentPlaylist(name),
+            onShowInLibrary: track => this.panelLibrary?.revealTrack(track)
         });
         // Los cambios de cola/mezcla refrescan el panel y guardan una
         // instantánea para poder recuperar la sesión en el próximo inicio.
@@ -299,6 +302,10 @@ export default class Application {
 
         this.nowPlayingTooltip = new NowPlayingTooltip();
         this.randomListTooltip = new RandomListTooltip();
+        this.volumePanel = new VolumePanel({
+            player: this.player,
+            settings: this.settings
+        });
 
 
         //======================================================================
