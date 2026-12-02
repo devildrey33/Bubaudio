@@ -394,3 +394,65 @@ html[data-theme="light"] .audio-debug-value {
 html[data-theme="light"] .audio-debug-meter {
     background: rgba(39, 67, 99, 0.12);
 }
+
+html[data-theme="light"] .equalizer-panel {
+    color: var(--light-text);
+    border-color: var(--light-border);
+    background: var(--light-surface-solid);
+    box-shadow: 0 24px 70px rgba(37, 53, 72, 0.24);
+}
+
+html[data-theme="light"] .equalizer-header h2,
+html[data-theme="light"] .equalizer-readout {
+    color: #263445;
+}
+
+html[data-theme="light"] .equalizer-header p,
+html[data-theme="light"] .equalizer-label,
+html[data-theme="light"] #equalizer-status,
+html[data-theme="light"] .equalizer-toggle {
+    color: var(--light-muted);
+}
+
+html[data-theme="light"] .equalizer-band {
+    color: var(--light-muted);
+    border-color: var(--light-border);
+    background: var(--light-surface-raised);
+}
+
+html[data-theme="light"] .equalizer-slider::-webkit-slider-runnable-track,
+html[data-theme="light"] .equalizer-slider::-moz-range-track {
+    background: rgba(38, 52, 69, 0.24);
+}
+
+html[data-theme="light"] .equalizer-slider::-webkit-slider-thumb,
+html[data-theme="light"] .equalizer-slider::-moz-range-thumb {
+    background: #1e6db4;
+    border-color: #ffffff;
+}
+
+html[data-theme="light"] #equalizer-close,
+html[data-theme="light"] .equalizer-controls > button {
+    color: var(--light-text);
+    border-color: var(--light-border);
+    background: var(--light-surface-raised);
+}
+
+html[data-theme="light"] #equalizer-close:hover,
+html[data-theme="light"] .equalizer-controls > button:hover {
+    background: var(--light-accent-soft);
+}
+
+html[data-theme="light"] .equalizer-preset {
+    color: #1e5f9e;
+    border-color: rgba(38, 118, 197, 0.32);
+    background: rgba(38, 118, 197, 0.1);
+}
+
+html[data-theme="light"] .equalizer-preset:hover {
+    background: rgba(38, 118, 197, 0.17);
+}
+
+html[data-theme="light"] .equalizer-controls {
+    border-color: var(--light-border);
+}

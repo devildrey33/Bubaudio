@@ -47,6 +47,7 @@ export default class NowPlayingTooltip {
     }
 
     hide() {
+        clearTimeout(this.#hideTimer);
         this.#element.classList.remove(
             "visible"
         );

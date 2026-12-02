@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="./src/ui/themes.css">
     <link rel="stylesheet" href="./src/ui/panelResize.css">
     <link rel="stylesheet" href="./src/ui/volumePanel.css">
+    <link rel="stylesheet" href="./src/ui/equalizerPanel.css">
 </head>
 
 <body>
@@ -152,6 +153,36 @@
         </section>
     </div>
 
+    <div id="equalizer-overlay" hidden>
+        <section class="equalizer-panel"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="equalizer-title">
+            <header class="equalizer-header">
+                <div>
+                    <h2 id="equalizer-title">Equalizador</h2>
+                    <p id="equalizer-subtitle">Ajusta las ganancias de cada banda.</p>
+                </div>
+                <button id="equalizer-close"
+                        type="button"
+                        title="Cerrar"
+                        aria-label="Cerrar equalizador">×</button>
+            </header>
+            <div class="equalizer-body">
+                <div class="equalizer-bands" id="equalizer-bands"></div>
+                <div class="equalizer-controls">
+                    <label class="equalizer-toggle">
+                        <input id="equalizer-enable" type="checkbox">
+                        <span>Activo</span>
+                    </label>
+                    <div class="equalizer-presets" id="equalizer-presets" role="group" aria-label="Presets de equalizador"></div>
+                    <button id="equalizer-reset" type="button">Plano (0 dB)</button>
+                </div>
+            </div>
+            <p id="equalizer-status" role="status"></p>
+        </section>
+    </div>
+
     <!-- PANEL IZQUIERDO -->
 
     <div id="library-trigger">
@@ -224,8 +255,8 @@
                 </button>
                 <button id="queue-generate-button"
                         type="button"
-                        title="Generar una lista aleatoria"
-                        aria-label="Generar una lista aleatoria"
+                        title="Generar listas"
+                        aria-label="Generar listas"
                         aria-haspopup="menu">
                     🎲
                 </button>
@@ -335,6 +366,12 @@
                     class="player-button"
                     title="Opciones de repetición y listas">
                 🔁
+            </button>
+            <button id="btn-equalizer"
+                    class="player-button"
+                    title="Equalizador"
+                    aria-label="Equalizador">
+                🎚️
             </button>
             <button id="btn-options"
                     class="player-button"

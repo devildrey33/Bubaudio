@@ -113,6 +113,11 @@ export default class PlayerSettings {
         lastLibraryScan: null,
         // Índice del shader/visualización elegido por el usuario.
         shaderIndex:0,
+        // Equalizador de 10 bandas: estado de activación y ganancias en dB.
+        equalizer: {
+            enabled: false,
+            bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        },
         // Estado de la ventana: { x, y, width, height } en píxeles lógicos,
         // o null si aún no se ha guardado.
         windowState: null
@@ -311,6 +316,24 @@ export default class PlayerSettings {
                 if (!PlayerSettings.THEMES.includes(this.#settings.theme)) {
                     this.#settings.theme = "dark";
                 }
+
+                // Normaliza el equalizador: estructura inválida o no presente
+                // se sustituye por valores seguros; las ganancias se limitan
+                // al rango admitido y se rellenan con ceros si faltan.
+                const savedEqualizer = this.#settings.equalizer;
+                const rawBands =
+                    savedEqualizer && Array.isArray(savedEqualizer.bands)
+                        ? savedEqualizer.bands
+                        : [];
+                this.#settings.equalizer = {
+                    enabled: savedEqualizer?.enabled === true,
+                    bands: Array.from({ length: 10 }, (_, index) => {
+                        const value = Number(rawBands[index]);
+                        return Number.isFinite(value)
+                            ? Math.max(-12, Math.min(12, value))
+                            : 0;
+                    })
+                };
 
                 if (
                     !Number.isInteger(this.#settings.libraryPanelWidth) ||
@@ -665,5 +688,32 @@ export default class PlayerSettings {
         this.save();
     }
 
-    
+    /** Indica si el equalizador está activo. */
+    get equalizerEnabled() {
+        return this.#settings.equalizer.enabled;
+    }
+
+    set equalizerEnabled(value) {
+        this.#settings.equalizer.enabled = Boolean(value);
+        this.save();
+    }
+
+    /** Devuelve una copia de las ganancias (dB) de las 10 bandas. */
+    get equalizerBands() {
+        return [...this.#settings.equalizer.bands];
+    }
+
+    /**
+     * Reemplaza las ganancias guardadas, limitándolas a [-12, +12] dB y rellenando
+     * con ceros si faltan bandas. Devuelve la copia normalizada.
+     */
+    set equalizerBands(value) {
+        const source = Array.isArray(value) ? value : [];
+        this.#settings.equalizer.bands = Array.from({ length: 10 }, (_, index) => {
+            const numeric = Number(source[index]);
+            return Number.isFinite(numeric) ? Math.max(-12, Math.min(12, numeric)) : 0;
+        });
+        this.save();
+    }
+
 }

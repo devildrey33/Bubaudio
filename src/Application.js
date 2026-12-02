@@ -5,15 +5,16 @@ import { getCurrentWindow, LogicalPosition, LogicalSize } from "@tauri-apps/api/
 import AudioAnalyzer            from "./audio/AudioAnalyzer.js";
 import Visualizer               from "./rendering/Visualizer.js";
 
-import ControlsPanel           from "./ui/ControlsPanel.js";
+import ControlsPanel            from "./ui/ControlsPanel.js";
 import QueuePanel               from "./ui/QueuePanel2.js";
 import LibraryPanel             from "./ui/LibraryPanel.js";
 import AudioDebugPanel          from "./ui/AudioDebugPanel.js";
 import NowPlayingTooltip        from "./ui/NowPlayingTooltip.js";
 import RandomListTooltip        from "./ui/RandomListTooltip.js";
-import VolumePanel               from "./ui/VolumePanel.js";
+import VolumePanel              from "./ui/VolumePanel.js";
 import LibraryScanProgressPanel from "./ui/LibraryScanProgressPanel.js";
 import OptionsPanel             from "./ui/OptionsPanel.js";
+import EqualizerPanel           from "./ui/EqualizerPanel.js";
 import PanelResizeController    from "./ui/PanelResizeController.js";
 import PanelPinController       from "./ui/PanelPinController.js";
 
@@ -102,6 +103,7 @@ export default class Application {
         this.volumePanel                = null;
         this.libraryScanProgressPanel   = null;
         this.optionsPanel               = null;
+        this.equalizerPanel             = null;
         this.libraryPanelResizer        = null;
         this.queuePanelResizer          = null;
         this.libraryPinController       = null;
@@ -191,8 +193,7 @@ export default class Application {
             );
         }
 
-        this.libraryScanProgressPanel =
-            new LibraryScanProgressPanel(this.library);
+        this.libraryScanProgressPanel = new LibraryScanProgressPanel(this.library);
         this.optionsPanel = new OptionsPanel(
             this.settings,
             async () => {
@@ -218,6 +219,11 @@ export default class Application {
         //======================================================================
 
         this.audio = new AudioAnalyzer();
+
+        // Equalizador persistente: aplica las bandas y la activación guardadas.
+        this.audio.setEqualizerBands(this.settings.equalizerBands);
+        this.audio.setEqualizerEnabled(this.settings.equalizerEnabled);
+        this.equalizerPanel = new EqualizerPanel(this.audio, this.settings);
 
         if (this.#debugMode) {
             this.debugPanel = new AudioDebugPanel(this.audio);
@@ -260,7 +266,8 @@ export default class Application {
             this.settings,
             this.renderer,
             this.library,
-            () => this.optionsPanel.open()
+            () => this.optionsPanel.open(),
+            () => this.equalizerPanel.open()
         );
 
         this.panelQueue = new QueuePanel(this.player, this.library, {
@@ -330,9 +337,95 @@ export default class Application {
             this.randomListTooltip.show(event.detail.label);
         });
 
+        this.#setupKeyboardShortcuts();
+
         await this.#startConfiguredPlayback();
 
         console.log("Application inicializada");
+    }
+
+    /**
+     * Registra atajos de teclado globales que actúan sobre el reproductor:
+     * espacio alterna play/pausa, "+" sube el volumen y "-" lo baja;
+     * F1 muestra el panel "Ahora reproduciendo"; F5–F8 generan listas
+     * (grupo aleatorio, disco aleatorio, 50 pistas aleatorias y favoritos).
+     * Se ignoran cuando el foco está en un campo de texto o editable.
+     *
+     * @private
+     */
+    #setupKeyboardShortcuts() {
+        document.addEventListener("keydown", event => {
+            const target = event.target;
+            // Si es un textbox o parecido con su propio foco del teclado salgo de la función.
+            if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable='true']") || target.isContentEditable)){
+                return;
+            }
+
+            if (event.code === "F1") {
+                event.preventDefault();
+                // Muestra el tooltip como hace al empezar cada canción (con auto-ocultado).
+                this.nowPlayingTooltip?.show(this.player?.currentTrack);
+                return;
+            }
+
+            const generateByCode = {
+                F5: "artist",
+                F6: "album",
+                F7: "tracks50",
+                F8: "favorites"
+            };
+            const generateKind = generateByCode[event.code];
+            if (generateKind) {
+                event.preventDefault();
+                // La generación reemplaza la cola actual con la nueva lista.
+                this.panelQueue?.generateRandomList(generateKind);
+                return;
+            }
+
+            if (event.code === "Space") {
+                event.preventDefault();
+                this.player?.togglePlayPause();
+                return;
+            }
+
+            if (event.key === "+" || event.key === "=") {
+                this.#adjustVolume(0.05);
+                return;
+            }
+
+            if (event.key === "-" || event.key === "_") {
+                this.#adjustVolume(-0.05);
+            }
+        });
+    }
+
+    /**
+     * Ajusta el volumen en pasos, lo aplica al reproductor, persiste la
+     * preferencia y muestra el panel de volumen con el valor final.
+     *
+     * @param {number} delta Cambio de volumen (positivo sube, negativo baja).
+     * @private
+     */
+    #adjustVolume(delta) {
+        if (!this.player) {
+            return;
+        }
+
+        const current = this.player.volume;
+        const next = Math.max(0, Math.min(1, current + delta));
+        if (next === current) {
+            return;
+        }
+
+        this.player.setVolume(next);
+        this.settings.volume = next;
+
+        const volumeBar = document.getElementById("volume-bar");
+        if (volumeBar) {
+            volumeBar.value = Math.round(next * 100);
+        }
+
+        this.volumePanel?.show(next);
     }
 
     /**

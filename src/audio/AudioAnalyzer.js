@@ -42,6 +42,12 @@ export default class AudioAnalyzer {
     static TREBLE_MIN = 4000;
     static TREBLE_MAX = 16000;
 
+    // Frecuencias centrales de las 10 bandas de ecualización.
+    static EQUALIZER_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+    // Rango admitido de ganancia por banda, en dB.
+    static EQUALIZER_MAX_GAIN_DB = 12;
+
     // Peso de la muestra nueva al actualizar los niveles públicos. Corresponde
     // a un suavizado exponencial: valores mayores responden más rápido, pero
     // dejan pasar más variación entre frames.
@@ -84,6 +90,15 @@ export default class AudioAnalyzer {
 
     // Calcula los datos de frecuencia y de dominio temporal.
     #analyser;
+
+    // Cadena de 10 filtros biquad peaking (fuente -> bandas -> analizador -> salida).
+    #equalizerFilters = [];
+
+    // Ganancias actuales por banda, en dB, en el orden de EQUALIZER_FREQUENCIES.
+    #equalizerBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    // Indica si el equalizador está activo; si está apagado el grafo aplica 0 dB.
+    #equalizerEnabled = false;
 
     // Bytes de magnitud por bin de frecuencia; Web Audio los entrega en el rango 0-255.
     #fftData;
@@ -205,12 +220,27 @@ export default class AudioAnalyzer {
 
         this.#source = this.#audioContext.createMediaElementSource(this.#audioElement);
 
+        // Cadena de ecualización: fuente -> 10 biquads peaking -> analizador -> salida.
+        this.#equalizerFilters = AudioAnalyzer.EQUALIZER_FREQUENCIES.map(frequency => {
+            const filter = this.#audioContext.createBiquadFilter();
+            filter.type = "peaking";
+            filter.frequency.value = frequency;
+            filter.Q.value = 1.3;
+            filter.gain.value = 0;
+            return filter;
+        });
+
         this.#analyser = this.#audioContext.createAnalyser();
         this.#analyser.fftSize = this.#fftSize;
 
-        // El analizador está en la ruta de salida, así que observa el mismo
-        // audio que se escucha, sin reemplazar la reproducción.
-        this.#source.connect(this.#analyser);
+        // El analizador sigue observando el mismo audio que se escucha; la
+        // cadena de ecualización conserva esa ruta sin reemplazar la reproducción.
+        let chainNode = this.#source;
+        for (const filter of this.#equalizerFilters) {
+            chainNode.connect(filter);
+            chainNode = filter;
+        }
+        chainNode.connect(this.#analyser);
         this.#analyser.connect(this.#audioContext.destination);
 
         // frequencyBinCount y el número de muestras temporales son fftSize / 2.
@@ -249,11 +279,7 @@ export default class AudioAnalyzer {
         // Liberar el Blob anterior para evitar fugas
         // de memoria cuando cambiamos de canción.
         if (this.#blobUrl !== null) {
-
-            URL.revokeObjectURL(
-                this.#blobUrl
-            );
-
+            URL.revokeObjectURL(this.#blobUrl);
             this.#blobUrl = null;
         }
 
@@ -281,7 +307,7 @@ export default class AudioAnalyzer {
         this.#audioElement.load();
 
         // Lanzar el análisis offline de BPM en un Web Worker.
-        this.#startBpmAnalysis(data);
+        //this.#startBpmAnalysis(data);
     }
 
     /**
@@ -786,6 +812,100 @@ export default class AudioAnalyzer {
      */
     get volumeLevel() {
         return this.#audioElement.volume;
+    }
+
+    /**
+     * Aplica las ganancias guardadas al grafo. Cuando el equalizador está
+     * desactivado, todos los filtros reciben 0 dB (planos).
+     *
+     * @private
+     */
+    #applyEqualizer() {
+        const multiplier = this.#equalizerEnabled ? 1 : 0;
+        for (let index = 0; index < this.#equalizerFilters.length; index++) {
+            this.#equalizerFilters[index].gain.setTargetAtTime(
+                this.#equalizerBands[index] * multiplier,
+                this.#audioContext.currentTime,
+                0.03
+            );
+        }
+    }
+
+    /**
+     * Establece la ganancia de una banda y la aplica al grafo inmediatamente.
+     *
+     * @param {number} index Índice de banda (0-9).
+     * @param {number} gainDb Ganancia en dB; se limita a [-12, +12].
+     * @returns {number|null} Ganancia aplicada, o null si la banda no existe.
+     */
+    setEqualizerBand(index, gainDb) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.#equalizerFilters.length) {
+            return null;
+        }
+
+        const value = Number(gainDb);
+        if (!Number.isFinite(value)) {
+            return null;
+        }
+
+        this.#equalizerBands[index] = Math.max(
+            -AudioAnalyzer.EQUALIZER_MAX_GAIN_DB,
+            Math.min(AudioAnalyzer.EQUALIZER_MAX_GAIN_DB, value)
+        );
+        this.#applyEqualizer();
+        return this.#equalizerBands[index];
+    }
+
+    /**
+     * Establece las ganancias de todas las bandas con un array de 10 valores.
+     *
+     * @param {number[]} gains Ganancias en dB; se limitan y rellenan con 0.
+     * @returns {number[]} Lista normalizada de 10 ganancias.
+     */
+    setEqualizerBands(gains) {
+        const source = Array.isArray(gains) ? gains : [];
+        this.#equalizerBands = Array.from({ length: this.#equalizerFilters.length }, (_, index) => {
+            const value = Number(source[index]);
+            return Number.isFinite(value)
+                ? Math.max(-AudioAnalyzer.EQUALIZER_MAX_GAIN_DB, Math.min(AudioAnalyzer.EQUALIZER_MAX_GAIN_DB, value))
+                : 0;
+        });
+        this.#applyEqualizer();
+        return [...this.#equalizerBands];
+    }
+
+    /**
+     * Activa o desactiva el equalizador. Desactivado equivale a aplicar 0 dB.
+     *
+     * @param {boolean} enabled
+     */
+    setEqualizerEnabled(enabled) {
+        this.#equalizerEnabled = Boolean(enabled);
+        this.#applyEqualizer();
+    }
+
+    /** Indica si el equalizador está activo. */
+    get equalizerEnabled() {
+        return this.#equalizerEnabled;
+    }
+
+    /** Devuelve una copia de las ganancias actuales por banda (dB). */
+    get equalizerBands() {
+        return [...this.#equalizerBands];
+    }
+
+    /** Restablece todas las bandas a 0 dB conservando la activación. */
+    resetEqualizer() {
+        this.#equalizerBands = Array(this.#equalizerFilters.length).fill(0);
+        this.#applyEqualizer();
+        return [...this.#equalizerBands];
+    }
+
+    /**
+     * Devuelve el número de bandas que soporta el equalizador.
+     */
+    get equalizerBandCount() {
+        return this.#equalizerFilters.length;
     }
 
     /**

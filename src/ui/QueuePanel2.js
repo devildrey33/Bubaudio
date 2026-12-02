@@ -260,7 +260,17 @@ export default class QueuePanel {
                     "50 canciones aleatorias",
                     () => this.#getRandomTracks()
                 )
-            }
+            },
+            {
+                label: "Favoritos",
+                icon: "★",
+                disabled: this.#getFavoriteTracks().length === 0,
+                action: () => this.#replaceWithRandomList(
+                    "favorites",
+                    "Favoritos",
+                    () => this.#getFavoriteTracks()
+                )
+            }            
         ];
     }
 
@@ -319,6 +329,10 @@ export default class QueuePanel {
             : [];
     }
 
+    #getFavoriteTracks() {
+        return this.#library.tracks.filter(track => track.favorite === true);
+    }
+
     #getRandomTracks() {
         const tracks = [...this.#library.tracks];
 
@@ -331,6 +345,44 @@ export default class QueuePanel {
         return tracks.slice(0, 50);
     }
 
+    /**
+     * Genera una lista nueva por tipo ("artist", "album", "tracks50",
+     * "favorites"). La cola actual se reemplaza al reemplazarla con la nueva.
+     *
+     * @param {string} kind Tipo de generación.
+     * @returns {Promise<void>}
+     */
+    async generateRandomList(kind) {
+        const config = {
+            artist: {
+                mode: "artist",
+                label: "Grupo aleatorio",
+                factory: () => this.#getRandomArtistTracks()
+            },
+            album: {
+                mode: "album",
+                label: "Disco aleatorio",
+                factory: () => this.#getRandomAlbumTracks()
+            },
+            tracks50: {
+                mode: "tracks50",
+                label: "50 canciones aleatorias",
+                factory: () => this.#getRandomTracks()
+            },
+            favorites: {
+                mode: "favorites",
+                label: "Favoritos",
+                factory: () => this.#getFavoriteTracks()
+            }
+        }[kind];
+
+        if (!config) {
+            return;
+        }
+
+        await this.#replaceWithRandomList(config.mode, config.label, config.factory);
+    }
+
     async #replaceWithRandomList(mode, label, factory) {
         try {
             const tracks = await factory();
@@ -341,7 +393,7 @@ export default class QueuePanel {
                 );
             }
 
-            await this.#player.playQueue(tracks);
+            await this.#player.playQueue(tracks, 0, { shuffleTracks: true });
             this.#player.dispatchEvent(new CustomEvent(
                 "randomlistgenerated",
                 { detail: { mode, label } }

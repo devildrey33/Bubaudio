@@ -109,31 +109,24 @@ Implementado:
   - [x] Teclado en la librería : cursores y letras
 - [x] Fijar paneles de la librería y lista de canciones
 - [x] El volumen ahora se sube y baja con la rueda mientras estes en la visualizacion y en los controles.
-
+- [x]  - controlar volumen con la rueda del raton, tambien con + y -, y mostrar el nivel de volumen discretamente en la visualización
+- [x] Teclado general para todos los paneles y la ventana principal :
+  - [x] F5, F6, F7, F8 generar listas, espacio play / pausa, F1 mostrar datos de la cancion actual
+- [x] Ecualizador general
 
 
 
 En desarrollo (TODO) : 
-- [ ] Actualizaciones automáticas (OJO que necesitare clave privada y que no se alada al repo)
-- [ ] Ecualizador
+- [ ] Actualizaciones automáticas (OJO que necesitare clave privada y que no se añada al repo)
 - [ ] Añadir url de internet a la queue (hay que vigilar porque actualmente abro las canciones del HD mediante un blob)
 - [ ]  - DILEMA!! : Seria muy complicado hacer listas con spotify y o algun otro servicio de streaming de audio?
 - [ ]     - Se puede pero no es facil, no hay acceso al FFT y habria que mirar el FFT general del SO.
 - [ ] Visualizador de escenas complejas Threejs (ahora mismo es un three.js con un plano2D simple)
-- [ ]  - Utilizar nueva API de THREE.js (uff si yo me he enterado hace 2 dias... no auguro nada facil el cambio... pero es ULTRA necesario para TSL)
+- [ ]  - Utilizar nueva API de THREE.js
 - [ ]  - TSL (SUPER IMPORTANTE PARA ESCENAS MAS DETALLADAS)
-- [ ]  - Reactivo al mouse x, y, clicks, 
-- [ ]    - la rueda del raton se tiene que usar para cambiar el volumen tanto desde controles como desde el visualizador
 - [ ]  - Opciones de depuración para cada shader (he pensado en un lector de fragments que sustituya las macros por uniforms si está en modo debug)
 - [ ]  - Decidir fftSize, o añadir una opcion para modificar el fftSize 
-- [ ] Eventos mouse y teclado
-- [ ]  - supongo que lo mejor seria abstenerse en la queue y la library
-- [ ]  - controlar volumen con la rueda del raton, tambien con + y -, y mostrar el nivel de volumen discretamente en la visualización
-- [ ]  - Espacio = play / pausa, definir teclas de cancion adelante / atras.
-- [ ]  - tecla para lista aleatoria
-- [ ]  - Opciones -> teclado
 - [ ] Añadir opcion para saltar al siguiente shader en X segundos, y checkbox en el panel de shaders.
-- [ ] Añadir favoritos a la cola en el menu del botón nueva cola aleatória
 - [ ] Drag & Drop desde el explorador al reproductor a una nueva cola (problemon si no esta añadida la ruta en la librería, en RAVE acabe añadiendo la ruta a la lista de rutas de las librerias de audio (y descartandola en caso de tener una ruta superior), pero... ya veremos si vale la pena.... yo ya me entiendo xd)
 - [ ] Historial de modificaciones en la queue (control + z / y)
 - [ ] Metadatos ID3

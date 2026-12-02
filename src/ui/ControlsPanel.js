@@ -28,12 +28,14 @@ export default class PlayerControls {
     #btnPrev;
     #btnNext;
     #btnOptions;
+    #btnEqualizer;
     #btnShuffle;
     #btnRepeat;
 
     #library;
     #repeatMenu;
     #onOpenOptions;
+    #onOpenEqualizer;
 
     //--------------------------------------------------------------------------
     // CONTROLES DE PROGRESO
@@ -61,13 +63,16 @@ export default class PlayerControls {
      * @param {PlayerSettings} settings
      * @param {Visualizer} renderer
      * @param {LibraryIndexer} library
+     * @param {Function} onOpenOptions
+     * @param {Function} onOpenEqualizer
      */
     constructor(
         player,
         settings,
         renderer,
         library,
-        onOpenOptions = null
+        onOpenOptions = null,
+        onOpenEqualizer = null
     ) {
 
         this.#player = player;
@@ -75,6 +80,7 @@ export default class PlayerControls {
         this.#renderer = renderer;
         this.#library = library;
         this.#onOpenOptions = onOpenOptions;
+        this.#onOpenEqualizer = onOpenEqualizer;
 
         this.#cacheDom();
         this.#repeatMenu = new ContextMenu();
@@ -99,6 +105,7 @@ export default class PlayerControls {
         this.#btnPrev = document.getElementById("btn-prev");
         this.#btnNext = document.getElementById("btn-next");
         this.#btnOptions = document.getElementById("btn-options");
+        this.#btnEqualizer = document.getElementById("btn-equalizer");
         this.#btnShuffle = document.getElementById("btn-shuffle");
         this.#btnRepeat = document.getElementById("btn-repeat");
 
@@ -156,6 +163,11 @@ export default class PlayerControls {
         this.#btnOptions.addEventListener(
             "click",
             () => this.#onOpenOptions?.()
+        );
+
+        this.#btnEqualizer.addEventListener(
+            "click",
+            () => this.#onOpenEqualizer?.()
         );
 
         this.#btnShaderPrev.addEventListener("click", () => this.#onPreviousShader());
@@ -431,7 +443,7 @@ export default class PlayerControls {
         await this.#player.playQueue(
             tracks,
             0,
-            { preserveQueueEndMode: true }
+            { preserveQueueEndMode: true, shuffleTracks: true }
         );
         this.#player.dispatchEvent(new CustomEvent(
             "randomlistgenerated",
