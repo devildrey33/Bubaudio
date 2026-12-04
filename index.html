@@ -34,7 +34,13 @@
             <div class="shader-panel-header">
                 <span class="shader-panel-icon" aria-hidden="true">✦</span>
                 <span>Visualizador</span>
+                <label class="shader-carousel-toggle" title="Carrusel automático: cambia el shader cada 20 segundos">
+                    <input id="shader-carousel-checkbox" type="checkbox" aria-label="Carrusel automático (20 s)">
+                    <span>Auto</span>
+                </label>
             </div>
+            
+            <div id="shader-progress" class="shader-progress" hidden><div id="shader-progress-fill"></div></div>
             <div class="shader-selector-row">
                 <button id="btn-shader-prev" title="Shader anterior">◀</button>
                 <select id="shader-select"></select>
@@ -213,7 +219,9 @@
                         type="button"
                         title="Fijar panel"
                         aria-pressed="false"
-                        aria-label="Fijar panel de biblioteca">♫</button>
+                        aria-label="Fijar panel de biblioteca">
+                    <img src="Img/pin.svg" width="16" height="16" alt="">
+                </button>
 
             </div>
 
@@ -245,7 +253,9 @@
                         type="button"
                         title="Fijar panel"
                         aria-pressed="false"
-                        aria-label="Fijar panel de cola">♫</button>
+                        aria-label="Fijar panel de cola">
+                    <img src="Img/pin.svg" width="16" height="16" alt="">
+                </button>
                 <span>Cola de reproducción</span>
                 <button id="queue-save-button"
                         type="button"
@@ -370,7 +380,8 @@
             <button id="btn-equalizer"
                     class="player-button"
                     title="Equalizador"
-                    aria-label="Equalizador">
+                    aria-label="Equalizador"
+                    aria-pressed="false">
                 🎚️
             </button>
             <button id="btn-options"

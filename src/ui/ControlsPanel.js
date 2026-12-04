@@ -1,4 +1,3 @@
-import shaders from "../shaders/index.js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import ContextMenu from "./ContextMenu.js";
@@ -14,9 +13,6 @@ export default class PlayerControls {
 
     // Configuración persistente.
     #settings;
-
-    // Visualizador de shaders.
-    #renderer;
 
 
     //--------------------------------------------------------------------------
@@ -47,21 +43,12 @@ export default class PlayerControls {
     #totalTime;
 
 
-    //--------------------------------------------------------------------------
-    // CONTROLES DE SHADERS
-    //--------------------------------------------------------------------------
-
-    #btnShaderPrev;
-    #btnShaderNext;
-    #shaderSelect;
-
 
     /**
      * Constructor.
      *
      * @param {Player} player
      * @param {PlayerSettings} settings
-     * @param {Visualizer} renderer
      * @param {LibraryIndexer} library
      * @param {Function} onOpenOptions
      * @param {Function} onOpenEqualizer
@@ -69,15 +56,13 @@ export default class PlayerControls {
     constructor(
         player,
         settings,
-        renderer,
         library,
         onOpenOptions = null,
         onOpenEqualizer = null
     ) {
 
         this.#player = player;
-        this.#settings = settings;
-        this.#renderer = renderer;
+        this.#settings = settings;
         this.#library = library;
         this.#onOpenOptions = onOpenOptions;
         this.#onOpenEqualizer = onOpenEqualizer;
@@ -90,7 +75,7 @@ export default class PlayerControls {
         this.#restoreQueueEndMode();
         this.#updateShuffleButton();
         this.#updateRepeatButton();
-        this.#populateShaders();
+        this.#updateEqualizerButton();
         this.#update();
     }
 
@@ -114,9 +99,6 @@ export default class PlayerControls {
         this.#currentTime = document.getElementById("current-time");
         this.#totalTime = document.getElementById("total-time");
 
-        this.#btnShaderPrev = document.getElementById("btn-shader-prev");
-        this.#btnShaderNext = document.getElementById("btn-shader-next");
-        this.#shaderSelect = document.getElementById("shader-select");
     }
 
 
@@ -170,9 +152,10 @@ export default class PlayerControls {
             () => this.#onOpenEqualizer?.()
         );
 
-        this.#btnShaderPrev.addEventListener("click", () => this.#onPreviousShader());
-        this.#btnShaderNext.addEventListener("click", () => this.#onNextShader());
-        this.#shaderSelect.addEventListener("change", () => this.#onShaderChanged());
+        document.addEventListener("equalizerchange", () => {
+            this.#updateEqualizerButton();
+        });
+
     }
 
 
@@ -240,6 +223,13 @@ export default class PlayerControls {
 
         this.#btnRepeat.classList.toggle("active", enabled);
         this.#btnRepeat.setAttribute("aria-pressed", String(enabled));
+    }
+
+    #updateEqualizerButton() {
+        const enabled = this.#settings.equalizerEnabled;
+
+        this.#btnEqualizer.classList.toggle("active", enabled);
+        this.#btnEqualizer.setAttribute("aria-pressed", String(enabled));
     }
 
 
@@ -440,10 +430,17 @@ export default class PlayerControls {
             );
         }
 
+        // Si la mezcla está activa, iniciar en una pista aleatoria de la
+        // lista generada; las pistas conservan el orden original para poder
+        // restaurarlo al desactivar la mezcla.
+        const startIndex = this.#player.queue.shuffle
+            ? Math.floor(Math.random() * tracks.length)
+            : 0;
+
         await this.#player.playQueue(
             tracks,
-            0,
-            { preserveQueueEndMode: true, shuffleTracks: true }
+            startIndex,
+            { preserveQueueEndMode: true }
         );
         this.#player.dispatchEvent(new CustomEvent(
             "randomlistgenerated",
@@ -624,78 +621,5 @@ export default class PlayerControls {
         requestAnimationFrame(
             () => this.#update()
         );
-    }
-
-
-    /**
-     * Rellena el selector con todos los shaders.
-     */
-    #populateShaders() {
-
-        this.#shaderSelect.innerHTML = "";
-
-        shaders.shaders.forEach((shader, index) => {
-
-            const option = document.createElement("option");
-
-            option.value = index;
-            option.textContent = shader.name;
-
-            this.#shaderSelect.appendChild(option);
-        });
-
-        this.#shaderSelect.value =
-            this.#renderer.shaderIndex;
-    }
-
-
-    /**
-     * Aplica el shader seleccionado en el selector.
-     */
-    #onShaderChanged() {
-
-        const index = parseInt(
-            this.#shaderSelect.value
-        );
-
-        this.#renderer.setShader(index);
-
-        this.#settings.shaderIndex = index;
-
-        this.#settings.save();
-    }
-
-
-    /**
-     * Selecciona el siguiente shader.
-     */
-    #onNextShader() {
-
-        this.#renderer.nextShader();
-
-        this.#shaderSelect.value =
-            this.#renderer.shaderIndex;
-
-        this.#settings.shaderIndex =
-            this.#renderer.shaderIndex;
-
-        this.#settings.save();
-    }
-
-
-    /**
-     * Selecciona el shader anterior.
-     */
-    #onPreviousShader() {
-
-        this.#renderer.previousShader();
-
-        this.#shaderSelect.value =
-            this.#renderer.shaderIndex;
-
-        this.#settings.shaderIndex =
-            this.#renderer.shaderIndex;
-
-        this.#settings.save();
     }
 }

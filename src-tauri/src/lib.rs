@@ -1,6 +1,8 @@
 // Learn more about Tauri commands at
 // https://tauri.app/develop/calling-rust/
 
+use tauri::Manager;
+
 #[tauri::command]
 fn greet(name: &str) -> String {
 
@@ -58,6 +60,13 @@ pub fn run() {
             ]
         )
 
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let title = format!("Bubaudio v{}", env!("CARGO_PKG_VERSION"));
+                let _ = window.set_title(&title);
+            }
+            Ok(())
+        })
         .run(
             tauri::generate_context!()
         )

@@ -6,6 +6,7 @@ import AudioAnalyzer            from "./audio/AudioAnalyzer.js";
 import Visualizer               from "./rendering/Visualizer.js";
 
 import ControlsPanel            from "./ui/ControlsPanel.js";
+import ShaderSelectorPanel      from "./ui/ShaderSelectorPanel.js";
 import QueuePanel               from "./ui/QueuePanel2.js";
 import LibraryPanel             from "./ui/LibraryPanel.js";
 import AudioDebugPanel          from "./ui/AudioDebugPanel.js";
@@ -96,6 +97,7 @@ export default class Application {
         this.panelQueue                 = null;
         this.panelLibrary               = null;
         this.panelControls              = null;
+        this.shaderSelectorPanel        = null;
         this.debugPanel                 = null;
         this.renderer                   = null;
         this.nowPlayingTooltip          = null;
@@ -113,11 +115,13 @@ export default class Application {
 
     /**
      * Arranca la aplicación en fases:
-     * 1. Carga ajustes, crea los controladores de tamaño y prepara la biblioteca.
-     * 2. Carga o escanea la biblioteca, solicitando raíces si aún no existen.
-     * 3. Crea audio, reproductor y visualizador.
-     * 4. Construye los paneles y enlaza eventos de UI/reproducción.
-     * 5. Restaura la cola o ejecuta el modo de inicio elegido.
+     * 1. Carga ajustes y restaura la posición y el tamaño de la ventana
+     *    principal (la primera operación, antes de pintar nada).
+     * 2. Crea los controladores de tamaño y prepara la biblioteca.
+     * 3. Carga o escanea la biblioteca, solicitando raíces si aún no existen.
+     * 4. Crea audio, reproductor y visualizador.
+     * 5. Construye los paneles y enlaza eventos de UI/reproducción.
+     * 6. Restaura la cola o ejecuta el modo de inicio elegido.
      *
      * Los errores de carga de listas guardadas se notifican sin impedir el
      * resto de la inicialización; los demás errores no capturados se propagan.
@@ -132,14 +136,20 @@ export default class Application {
 
         this.settings = new PlayerSettings();
 
-        // load() aplica valores por defecto/migraciones; el tema se refleja en
-        // el documento antes de crear componentes visuales.
+        // load() aplica valores por defecto/migraciones; es síncrono y rápido.
         this.settings.load();
+
+        // El tamaño/posición de la ventana principal es la primera operación
+        // de la inicialización: se hace antes de pintar nada ni de cargar la
+        // biblioteca, para que la ventana ya tenga su tamaño real cuando el
+        // árbol de la biblioteca se renderiza.
+        await this.#restoreWindowState();
+
+        this.#setupWindowPersistence();
+
+        // El tema se refleja en el documento después de restaurar la ventana.
         document.documentElement.dataset.theme = this.settings.theme;
         //        this.settings.reset();
-
-        await this.#restoreWindowState();
-        this.#setupWindowPersistence();
 
         this.libraryPanelResizer = new PanelResizeController({
             panelId: "library-panel",
@@ -188,9 +198,7 @@ export default class Application {
         }
         catch (error) {
             console.error("No se pudieron cargar las listas guardadas", error);
-            window.alert(
-                `No se pudieron cargar las listas guardadas: ${String(error)}`
-            );
+            window.alert(`No se pudieron cargar las listas guardadas: ${String(error)}`);
         }
 
         this.libraryScanProgressPanel = new LibraryScanProgressPanel(this.library);
@@ -264,10 +272,14 @@ export default class Application {
             this.player,
 //            this.player.queue,
             this.settings,
-            this.renderer,
             this.library,
             () => this.optionsPanel.open(),
             () => this.equalizerPanel.open()
+        );
+
+        this.shaderSelectorPanel = new ShaderSelectorPanel(
+            this.renderer,
+            this.settings
         );
 
         this.panelQueue = new QueuePanel(this.player, this.library, {

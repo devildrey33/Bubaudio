@@ -161,6 +161,7 @@ export default class EqualizerPanel {
         this.#settings.equalizerEnabled = enabled;
         this.#audio.setEqualizerEnabled(enabled);
         this.#status.textContent = enabled ? "Equalizador activo." : "Equalizador desactivado (0 dB).";
+        document.dispatchEvent(new CustomEvent("equalizerchange", { detail: { enabled } }));
     }
 
     open() {

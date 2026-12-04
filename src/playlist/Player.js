@@ -127,17 +127,8 @@ export default class Player extends EventTarget {
     async playQueue(
         tracks,
         startIndex = 0,
-        { preserveQueueEndMode = false, shuffleTracks = false } = {}
+        { preserveQueueEndMode = false } = {}
     ) {
-        if (shuffleTracks && this.queue.shuffle) {
-            tracks = [...tracks];
-            for (let i = tracks.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
-            }
-            startIndex = 0;
-        }
-
         if (!preserveQueueEndMode) {
             // Solo se notifica el cambio de repetición si había un modo de
             // generación que ahora se está cancelando.
@@ -328,15 +319,15 @@ export default class Player extends EventTarget {
 
         // El modo y la fábrica no cambiaron durante la operación; ya es seguro
         // instalar las pistas generadas y comenzar su reproducción.
-        if (this.queue.shuffle) {
-            tracks = [...tracks];
-            for (let i = tracks.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
-            }
-        }
+        // No se barajan las pistas aquí: la cola maneja el orden aleatorio
+        // internamente (shuffleOrder), preservando el orden original en items.
+        // Elegir una pista de inicio aleatoria cuando la mezcla está activa
+        // (solo para la lista generada); items conserva el orden original.
+        const startIndex = this.queue.shuffle
+            ? Math.floor(Math.random() * tracks.length)
+            : 0;
 
-        this.queue.setTracks(tracks);
+        this.queue.setTracks(tracks, startIndex);
         this.dispatchEvent(new Event("queuechanged"));
         await this.playCurrent();
 

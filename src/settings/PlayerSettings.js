@@ -113,6 +113,8 @@ export default class PlayerSettings {
         lastLibraryScan: null,
         // Índice del shader/visualización elegido por el usuario.
         shaderIndex:0,
+        // Carrusel automático del selector de shaders.
+        carouselEnabled: false,
         // Equalizador de 10 bandas: estado de activación y ganancias en dB.
         equalizer: {
             enabled: false,
@@ -657,6 +659,16 @@ export default class PlayerSettings {
      */
     set shaderIndex(value) {
         this.#settings.shaderIndex = value;
+        this.save();
+    }
+
+    /** Carrusel automático del selector de shaders (cada 20 s). */
+    get carouselEnabled() {
+        return Boolean(this.#settings.carouselEnabled);
+    }
+
+    set carouselEnabled(value) {
+        this.#settings.carouselEnabled = Boolean(value);
         this.save();
     }
 

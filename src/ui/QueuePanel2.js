@@ -393,7 +393,14 @@ export default class QueuePanel {
                 );
             }
 
-            await this.#player.playQueue(tracks, 0, { shuffleTracks: true });
+            // Si la mezcla está activa, iniciar en una pista aleatoria de la
+            // lista generada; las pistas conservan el orden original para poder
+            // restaurarlo al desactivar la mezcla.
+            const startIndex = this.#player.queue.shuffle
+                ? Math.floor(Math.random() * tracks.length)
+                : 0;
+
+            await this.#player.playQueue(tracks, startIndex);
             this.#player.dispatchEvent(new CustomEvent(
                 "randomlistgenerated",
                 { detail: { mode, label } }
