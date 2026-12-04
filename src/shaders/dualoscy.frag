@@ -10,9 +10,13 @@ uniform float uVolume;
 uniform float uBass;
 uniform float uMid;
 uniform float uTreble;
+
 uniform float uBeat;
 uniform float uMidBeat;
 uniform float uTrebleBeat;
+uniform float uBassPeak;
+uniform float uMidPeak;
+uniform float uTreblePeak;
 
 uniform float uKick;
 uniform float uSnare;
@@ -26,691 +30,660 @@ uniform float uHiHatPeak;
 
 uniform sampler2D uSpectrum;
 uniform sampler2D uWaveform;
+uniform sampler2D uFFTHistory;
+uniform float uFFTHistoryOffset;
 
-// ------------------------------------------------------------
-// HASH & NOISE
-// ------------------------------------------------------------
+uniform float uFlux;
+uniform float uCentroid;
 
-float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+#define PI 3.14159265359
+#define TAU 6.28318530718
+
+// ================================================================
+// HARMONIC RESONANCE
+// ================================================================
+
+// Sensibilidad de las membranas
+#define KICK_GAIN          0.045
+#define BASS_GAIN          0.075
+#define MID_GAIN           0.055
+#define TREBLE_GAIN        0.035
+
+// Sensibilidad del núcleo
+#define CORE_KICK_GAIN     0.045
+#define CORE_SNARE_GAIN    0.025
+
+
+// ================================================================
+// UTILIDADES
+// ================================================================
+
+mat2 rotate2D(float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return mat2(c, -s, s, c);
 }
 
-float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-
-    return mix(
-        mix(a, b, f.x),
-        mix(c, d, f.x),
-        f.y
-    );
+vec3 palette(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
+    return a + b * cos(TAU * (c * t + d));
 }
 
-// ------------------------------------------------------------
-// FRACTAL TURBULENCE
-// ------------------------------------------------------------
-
-float fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.5;
-
-    for (int i = 0; i < 4; i++) {
-        v += noise(p) * a;
-        p = p * 2.02 + vec2(3.7, 1.9);
-        a *= 0.5;
-    }
-
-    return v;
+float readWave(float x) {
+    return texture2D(
+        uWaveform,
+        vec2(fract(x), 0.5)
+    ).r * 2.0 - 1.0;
 }
 
-// ------------------------------------------------------------
-// FIRE COLOR
-// Temperature: 0 = cold, 1 = extremely hot
-// ------------------------------------------------------------
+float readSpectrum(float x) {
+    float a = texture2D(
+        uSpectrum,
+        vec2(clamp(x, 0.0, 1.0), 0.5)
+    ).r;
 
-vec3 fireGradient(float temperature) {
+    float b = texture2D(
+        uSpectrum,
+        vec2(clamp(x + 0.004, 0.0, 1.0), 0.5)
+    ).r;
 
-    vec3 deepRed = vec3(0.32, 0.008, 0.001);
-    vec3 red     = vec3(0.85, 0.035, 0.001);
-    vec3 orange  = vec3(1.00, 0.19, 0.003);
-    vec3 yellow  = vec3(1.00, 0.61, 0.045);
-    vec3 white   = vec3(1.00, 0.91, 0.58);
-
-    vec3 col = mix(
-        deepRed,
-        red,
-        smoothstep(0.05, 0.35, temperature)
-    );
-
-    col = mix(
-        col,
-        orange,
-        smoothstep(0.30, 0.57, temperature)
-    );
-
-    col = mix(
-        col,
-        yellow,
-        smoothstep(0.55, 0.78, temperature)
-    );
-
-    col = mix(
-        col,
-        white,
-        smoothstep(0.82, 1.0, temperature)
-    );
-
-    return col;
+    return mix(a, b, 0.5);
 }
 
-// ------------------------------------------------------------
-// INDIVIDUAL FLAME TONGUE
-// Each flame has its own shape, movement and temperature.
-// ------------------------------------------------------------
+// Barrido circular continuo: 0 -> 1 -> 0.
+// Los dos extremos coinciden al cerrar el círculo.
+float mirroredAudioScan(float angle) {
+    float angular01 = fract(angle / TAU + 0.5);
+    return 1.0 - abs(angular01 * 2.0 - 1.0);
+}
 
-vec3 flameTongue(
-    vec2 p,
-    float center,
-    float width,
-    float height,
-    float seed,
-    float speed
+float lineGlow(float d, float thickness, float falloff) {
+    float core = 1.0 - smoothstep(0.0, thickness, d);
+    float glow = exp(-d * falloff);
+    return core + glow * 0.35;
+}
+
+// ================================================================
+// GEOMETRÍA DE LAS MEMBRANAS
+// ================================================================
+
+float membraneRadius(
+    float angle,
+    float baseRadius,
+    float amplitude,
+    float phase,
+    float direction,
+    float harmonic,
+    float activity
 ) {
+    float t = mirroredAudioScan(angle);
 
-    float t = uTime * speed;
+    // Forma de onda principal con recorrido espejo 0 -> 1 -> 0.
+    float wave = readWave(t * direction + phase);
 
-    vec2 q = vec2(
-        (p.x - center) / width,
-        p.y / height
+    // Segunda deformación: genera interferencia orgánica
+    float secondary = sin(
+        angle * harmonic +
+        uTime * 0.45 +
+        phase * TAU
     );
 
-    float y = clamp(q.y, 0.0, 1.0);
-
-    // --------------------------------------------------------
-    // TURBULENCE
-    // --------------------------------------------------------
-
-    float n1 = fbm(vec2(
-        q.x * 2.8 + seed,
-        y * 3.8 - t
-    ));
-
-    float n2 = noise(vec2(
-        q.x * 8.0 - seed,
-        y * 9.0 - t * 1.7
-    ));
-
-    float n3 = noise(vec2(
-        q.x * 15.0 + seed * 2.0,
-        y * 13.0 - t * 2.4
-    ));
-
-    float turbulence =
-        (n1 - 0.5) * 0.75 +
-        (n2 - 0.5) * 0.25 +
-        (n3 - 0.5) * 0.12;
-
-    // --------------------------------------------------------
-    // ORGANIC MOVEMENT
-    // --------------------------------------------------------
-
-    float sway = sin(
-        y * 7.0 - t * 2.0 + seed
-    ) * 0.17;
-
-    sway += sin(
-        y * 13.0 + t * 1.5 + seed * 2.0
-    ) * 0.065;
-
-    sway += sin(
-        y * 20.0 - t * 2.8 + seed
-    ) * 0.025;
-
-    q.x -= turbulence + sway;
-
-    // --------------------------------------------------------
-    // FLAME SHAPE
-    // --------------------------------------------------------
-
-    // Narrowing towards the tip.
-    float taper = pow(
-        max(1.0 - y, 0.0),
-        0.75
+    // Movimiento lento independiente
+    float breathing = sin(
+        uTime * 0.35 +
+        phase * 4.0
     );
 
-    float shapeWidth = 0.045 + taper * 0.90;
+    return baseRadius
+        + wave * amplitude * 0.72
+        + secondary * amplitude * 0.20 * activity
+        + breathing * amplitude * 0.08;
+}
 
-    // Irregular edges.
-    shapeWidth += (n2 - 0.5) * 0.20;
-    shapeWidth += (n3 - 0.5) * 0.09;
-
-    float body = 1.0 - smoothstep(
-        shapeWidth * 0.70,
-        shapeWidth,
-        abs(q.x)
+float membraneLine(
+    float dist,
+    float angle,
+    float baseRadius,
+    float amplitude,
+    float phase,
+    float direction,
+    float harmonic,
+    float activity,
+    float thickness
+) {
+    float r = membraneRadius(
+        angle,
+        baseRadius,
+        amplitude,
+        phase,
+        direction,
+        harmonic,
+        activity
     );
 
-    // Sharper and more irregular tips.
-    float tip = 1.0 - smoothstep(
-        0.88,
-        1.0,
-        q.y + (n2 - 0.5) * 0.12
+    return lineGlow(
+        abs(dist - r),
+        thickness,
+        22.0
     );
+}
 
-    // Flame birth at bottom.
-    float bottom = 1.0 - smoothstep(
+// ================================================================
+// FONDO DE INTERFERENCIA
+// ================================================================
+
+
+
+vec3 backgroundField(vec2 p, float dist, float angle) {
+    // ------------------------------------------------------------
+    // AUDIO
+    // ------------------------------------------------------------
+    float bass = clamp(uBass * 0.65 + uKick * 0.35, 0.0, 1.0);
+    float mid = clamp(uMid * 0.65 + uVoice * 0.35, 0.0, 1.0);
+    float treble = clamp(uTreble * 0.65 + uHiHat * 0.35, 0.0, 1.0);
+    float flux = clamp(uFlux, 0.0, 1.0);
+
+    // Peaks percusivos: detector instantáneo + peak tracker.
+    float kickPeak = clamp(uKickPeak, 0.0, 1.0);
+    float snarePeak = clamp(uSnarePeak, 0.0, 1.0);
+    float drumPeak = max(kickPeak, snarePeak);
+
+    float t = uTime * 0.16;
+
+    // La textura espectral también recorre el círculo en espejo.
+    float scan = mirroredAudioScan(angle);
+    float spectral = readSpectrum(scan);
+
+    // ------------------------------------------------------------
+    // DEFORMACIÓN ORGÁNICA
+    // ------------------------------------------------------------
+    vec2 q = p;
+
+    float flowA = sin(p.y * 3.2 + t * 1.2);
+    float flowB = cos(p.x * 3.8 - t * 0.9);
+    float flowC = sin((p.x + p.y) * 2.4 + t);
+
+    q.x += flowA * (0.045 + mid * 0.055);
+    q.y += flowB * (0.045 + mid * 0.055);
+    q += vec2(flowC, -flowC) * (0.018 + flux * 0.025);
+
+    // Una pequeña expansión radial adicional con el bombo.
+    q *= 1.0 - kickPeak * 0.018;
+
+    // ------------------------------------------------------------
+    // CAMPO DE CONTORNOS FLUIDOS
+    // ------------------------------------------------------------
+    float fieldA = sin(q.x * 5.0 + sin(q.y * 3.0 + t) * 1.5);
+    float fieldB = cos(q.y * 5.5 + sin(q.x * 2.8 - t * 0.8) * 1.4);
+    // Solo armónicos enteros del ángulo: periodicidad exacta al cerrar.
+    float fieldC = sin(length(q) * 5.5 - t * 1.1 + sin(angle * 3.0) * 0.7);
+
+    float organicField =
+        fieldA * 0.42 +
+        fieldB * 0.38 +
+        fieldC * 0.20;
+
+    // Líneas principales y secundarias del fondo.
+    float contours = 1.0 - smoothstep(
         0.0,
-        0.045,
-        -q.y
+        0.22,
+        abs(sin(organicField * 5.5))
     );
 
-    float mask = body * tip * bottom;
-
-    // --------------------------------------------------------
-    // LOCAL COMBUSTION
-    // --------------------------------------------------------
-
-    // The center burns hotter than the edges.
-    float centerHeat = exp(
-        -abs(q.x) * 2.8
+    float secondaryContours = 1.0 - smoothstep(
+        0.0,
+        0.13,
+        abs(sin(organicField * 10.0 + fieldC))
     );
 
-    // Internal moving combustion channels.
-    float channels = fbm(vec2(
-        q.x * 5.5 + seed * 2.0,
-        y * 8.0 - t * 2.0
-    ));
-
-    float filaments = noise(vec2(
-        q.x * 13.0 + seed,
-        y * 16.0 - t * 3.0
-    ));
-
-    // Individual temperature distribution.
-    float temperature = 0.92 - y * 0.63;
-
-    temperature += centerHeat * 0.30;
-
-    temperature += (channels - 0.5) * 0.32;
-    temperature += (filaments - 0.5) * 0.17;
-
-    // Cooler edges.
-    temperature -= smoothstep(
-        0.30,
-        0.95,
-        abs(q.x)
-    ) * 0.28;
-
-    // Slightly different temperature for every tongue.
-    temperature += sin(
-        y * 11.0 + seed
-    ) * 0.045;
-
-    temperature = clamp(
-        temperature,
+    float lineMask = clamp(
+        contours * 0.68 + secondaryContours * 0.32,
         0.0,
         1.0
     );
 
-    // --------------------------------------------------------
-    // INTERNAL CONTRAST
-    // --------------------------------------------------------
-
-    float combustion = smoothstep(
-        0.20,
-        0.70,
-        channels
+    // ------------------------------------------------------------
+    // EXPANSIONES DE GRAVES
+    // El bombo hace que las ondas ganen intensidad y definición.
+    // ------------------------------------------------------------
+    float bassPulse = sin(
+        dist * 17.0 -
+        t * 2.0 -
+        bass * 2.5 -
+        kickPeak * 1.8 +
+        organicField * 1.8
     );
 
-    float brightness = 0.72 +
-                       combustion * 0.30;
+    float bassRings = 1.0 - smoothstep(
+        0.0,
+        0.24,
+        abs(bassPulse)
+    );
 
-    // Darker moving channels.
-    brightness *= 0.76 +
-                  filaments * 0.35;
+    bassRings *= 0.25 + bass * 0.75;
 
-    // Bright central combustion.
-    brightness += centerHeat * 0.20;
+    // ------------------------------------------------------------
+    // DETALLES DE AGUDOS
+    // ------------------------------------------------------------
+    float shimmer = sin(
+        q.x * 17.0 +
+        q.y * 13.0 +
+        t * 2.0
+    );
 
-    // --------------------------------------------------------
-    // FINAL TONGUE COLOR
-    // --------------------------------------------------------
+    shimmer = smoothstep(0.45, 1.0, shimmer);
+    shimmer *= treble * 0.35;
 
-    vec3 col = fireGradient(temperature);
+    // ------------------------------------------------------------
+    // COMPOSICIÓN BASE
+    // ------------------------------------------------------------
+    vec3 deepBlue = vec3(0.012, 0.019, 0.045);
+    vec3 blue = vec3(0.025, 0.075, 0.145);
+    vec3 cyan = vec3(0.035, 0.19, 0.23);
+    vec3 violet = vec3(0.12, 0.065, 0.20);
 
-    col *= brightness;
+    float colorMix = organicField * 0.5 + 0.5;
 
-    // More luminous central filaments.
-    col += vec3(0.16, 0.075, 0.008) *
-           centerHeat *
-           combustion;
+    vec3 background = mix(deepBlue, blue, colorMix * 0.55);
+    background = mix(background, violet, secondaryContours * 0.20);
+    background += cyan * contours * (0.12 + mid * 0.12);
+    background += blue * bassRings * 0.16;
+    background += vec3(0.035, 0.12, 0.16) * shimmer;
 
-    return col * mask;
+    // El espectro aporta relieve cromático sin crear barras.
+    float spectralCloud = smoothstep(0.08, 0.72, spectral);
+    background += mix(
+        vec3(0.008, 0.018, 0.045),
+        vec3(0.025, 0.085, 0.13),
+        spectralCloud
+    ) * (0.25 + bass * 0.20 + mid * 0.15);
+
+    // ------------------------------------------------------------
+    // RESPUESTA BLANCA A BOMBO Y CAJA
+    // El bombo ilumina contornos + anillos; la caja da un flash
+    // más incisivo sobre las líneas secundarias.
+    // ------------------------------------------------------------
+    float kickLineFlash = lineMask * kickPeak;
+    float kickRingFlash = bassRings * kickPeak;
+    float snareLineFlash = secondaryContours * snarePeak;
+
+    float whiteLineAmount = clamp(
+        kickLineFlash * 0.72 +
+        snareLineFlash * 0.95 +
+        kickRingFlash * 0.28,
+        0.0,
+        1.0
+    );
+
+    // Lleva el color de las líneas hacia blanco frío durante los peaks.
+    vec3 peakWhite = vec3(0.82, 0.94, 1.0);
+    background = mix(
+        background,
+        peakWhite * (0.28 + lineMask * 0.72),
+        whiteLineAmount * 0.88
+    );
+
+    // Emisión adicional para que el golpe sea claramente visible.
+    background += vec3(0.72, 0.88, 1.0) * kickLineFlash * 0.34;
+    background += vec3(1.0, 0.94, 1.0) * snareLineFlash * 0.48;
+    background += vec3(0.68, 0.84, 1.0) * kickRingFlash * 0.22;
+
+    // Respiración general muy lenta.
+    float breathing = 0.5 + 0.5 * sin(t * 0.7);
+    background *= 0.90 + breathing * 0.10;
+
+    // Protege el núcleo y las membranas centrales.
+    float centerProtection = smoothstep(0.12, 0.65, dist);
+    background *= 0.48 + centerProtection * 0.52;
+
+    // Actividad general ligada a los cambios musicales.
+    background += vec3(0.012, 0.025, 0.045) * flux * 0.35;
+
+    // Pequeño halo blanco ambiental en el golpe, limitado al fondo.
+    background += vec3(0.16, 0.22, 0.30)
+        * drumPeak * lineMask * 0.12;
+
+    return background;
 }
 
-// ------------------------------------------------------------
-// SECONDARY FLAMES
-// ------------------------------------------------------------
 
-vec3 smallFlames(vec2 p, float energy) {
+// ================================================================
+// NÚCLEO RESONANTE
+// ================================================================
 
-    vec3 result = vec3(0.0);
+vec3 resonantCore(float dist, float angle) {
 
-    result += flameTongue(
-        p,
-        -0.44,
-        0.075,
-        0.34 + energy * 0.12,
-        3.1,
-        2.1
-    ) * 0.72;
+    float kick = max(uKick, uKickPeak * 0.8);
+    float snare = max(uSnare, uSnarePeak * 0.8);
 
-    result += flameTongue(
-        p,
-        0.45,
-        0.075,
-        0.39 + energy * 0.12,
-        8.4,
-        2.4
-    ) * 0.72;
+    float coreRadius = 0.075
+        + kick * CORE_KICK_GAIN
+        + uBeat * 0.018;
 
-    result += flameTongue(
-        p,
-        -0.20,
-        0.065,
-        0.28 + energy * 0.10,
-        5.6,
-        2.7
-    ) * 0.65;
+    float core = exp(
+        -abs(dist - coreRadius) * 55.0
+    );
 
-    result += flameTongue(
-        p,
-        0.23,
-        0.065,
-        0.32 + energy * 0.10,
-        9.2,
-        2.3
-    ) * 0.65;
+    // Centro interior
+    float center = exp(-dist * 24.0);
+
+    // Ondulación interna
+    float pulse = sin(
+        angle * 5.0 +
+        uTime * 0.8
+    );
+
+    float innerDetail = exp(-dist * 12.0)
+        * (0.5 + pulse * 0.5);
+
+    // Flash de Kick
+    float kickFlash = kick
+        * exp(-dist * 9.0)
+        * 0.65;
+
+    // Flash de Snare
+    float snareFlash = snare
+        * exp(-dist * 14.0)
+        * CORE_SNARE_GAIN * 5.0;
+
+    vec3 coreColor = vec3(0.12, 0.85, 1.0);
+    vec3 kickColor = vec3(0.25, 0.65, 1.0);
+    vec3 snareColor = vec3(1.0, 0.48, 0.85);
+
+    vec3 result = coreColor * core;
+    result += vec3(0.12, 0.28, 0.55) * center;
+    result += vec3(0.25, 0.65, 1.0) * innerDetail * 0.25;
+    result += kickColor * kickFlash;
+    result += snareColor * snareFlash;
 
     return result;
 }
 
-// ------------------------------------------------------------
-// SPARK PARTICLES
-// ------------------------------------------------------------
-
-vec3 sparks(vec2 p, float energy) {
-
-    vec3 result = vec3(0.0);
-
-    for (int i = 0; i < 32; i++) {
-
-        float fi = float(i);
-        float seed = fi * 17.13;
-
-        float x = (
-            hash21(vec2(seed, 1.0)) - 0.5
-        ) * 1.05;
-
-        float velocity = 0.14 +
-                         hash21(vec2(seed, 2.0)) * 0.20 +
-                         energy * 0.20;
-
-        float y = fract(
-            hash21(vec2(seed, 3.0)) +
-            uTime * velocity
-        );
-
-        float spawn = hash21(vec2(seed, 4.0));
-
-        float posX = x * (0.35 + y * 0.7);
-
-        posX += sin(
-            uTime * 1.8 + seed
-        ) * 0.025;
-
-        vec2 pos = vec2(posX, y * 0.85);
-
-        float d = length(p - pos);
-
-        float size = 0.0025 +
-                     hash21(vec2(seed, 5.0)) * 0.0025;
-
-        size += uHiHat * 0.002 +
-                uHiHatPeak * 0.003 +
-                uTrebleBeat * 0.001;
-
-        float particle = 1.0 - smoothstep(
-            size * 0.25,
-            size,
-            d
-        );
-
-        float glow = exp(-d * 40.0) * 0.08;
-
-        float brightness = particle + glow;
-
-        brightness *= smoothstep(
-            0.0,
-            0.15,
-            spawn + 0.15
-        );
-
-        result += vec3(1.0, 0.48, 0.055) *
-                  brightness;
-    }
-
-    return result;
-}
-
-// ------------------------------------------------------------
+// ================================================================
 // MAIN
-// ------------------------------------------------------------
+// ================================================================
 
 void main() {
 
     vec2 uv = vUv;
 
-    float aspect = uResolution.x / uResolution.y;
+    vec2 p = (uv - 0.5) *
+        vec2(uResolution.x / uResolution.y, 1.0);
 
-    vec2 p = uv - 0.5;
-    p.x *= aspect;
+    float dist = length(p);
+    float angle = atan(p.y, p.x);
 
-    vec2 fireP = vec2(p.x, uv.y);
+    // ------------------------------------------------------------
+    // 1. SEÑALES DE AUDIO
+    // ------------------------------------------------------------
 
-    // --------------------------------------------------------
-    // AUDIO ANALYSIS
-    // --------------------------------------------------------
+    float kick = max(uKick, uKickPeak * 0.8);
+    float snare = max(uSnare, uSnarePeak * 0.8);
 
-    float bass = clamp(uBass, 0.0, 1.0);
-    float mid = clamp(uMid, 0.0, 1.0);
-    float treble = clamp(uTreble, 0.0, 1.0);
+    float voice = uVoice * 0.7 + uVoicePeak * 0.3;
+    float hihat = uHiHat * 0.7 + uHiHatPeak * 0.3;
 
-    float kick = clamp(uKick, 0.0, 1.0);
-    float snare = clamp(uSnare, 0.0, 1.0);
-    float voice = clamp(uVoice, 0.0, 1.0);
-    float hihat = clamp(uHiHat, 0.0, 1.0);
-
-    float impact = clamp(
-        max(uKickPeak, uBeat * 0.7),
+    float bassActivity = clamp(
+        uBass + kick * 0.45 + uBassPeak * 0.25,
         0.0,
         1.0
     );
 
-    float secondaryImpact = clamp(
-        max(uSnarePeak, uMidBeat * 0.65),
+    float midActivity = clamp(
+        uMid + uMidBeat * 0.35,
         0.0,
         1.0
     );
 
-    float energy = clamp(
-        bass * 0.45 +
-        mid * 0.20 +
-        uVolume * 0.20 +
-        kick * 0.15,
+    float trebleActivity = clamp(
+        uTreble + uTrebleBeat * 0.3 + hihat * 0.25,
         0.0,
         1.0
     );
 
-    // --------------------------------------------------------
-    // AUDIO TEXTURES
-    // --------------------------------------------------------
-
-    float specBass = texture2D(
-        uSpectrum,
-        vec2(0.08, 0.5)
-    ).r;
-
-    float specMid = texture2D(
-        uSpectrum,
-        vec2(0.38, 0.5)
-    ).r;
-
-    float specHigh = texture2D(
-        uSpectrum,
-        vec2(0.82, 0.5)
-    ).r;
-
-    float wave = texture2D(
-        uWaveform,
-        vec2(clamp(uv.x, 0.001, 0.999), 0.5)
-    ).r * 2.0 - 1.0;
-
-    // --------------------------------------------------------
-    // FIRE DIMENSIONS
-    // --------------------------------------------------------
-
-    float fireHeight = 0.47 +
-                       bass * 0.12 +
-                       kick * 0.09 +
-                       impact * 0.10;
-
-    fireHeight = clamp(
-        fireHeight,
-        0.42,
-        0.78
-    );
-
-    float widthBoost = bass * 0.025 +
-                       impact * 0.020;
-
-    // Global movement.
-    float globalSway = sin(uTime * 1.3) * 0.012 +
-                       sin(uTime * 2.7) * mid * 0.018;
-
-    globalSway += wave * 0.008;
-
-    fireP.x -= globalSway;
-
-    // --------------------------------------------------------
-    // MAIN FLAMES: 7 DISTINCT TONGUES
-    // --------------------------------------------------------
-
-    vec3 mainFire = vec3(0.0);
-
-    // Left outer flame.
-    mainFire += flameTongue(
-        fireP,
-        -0.39,
-        0.090 + widthBoost,
-        fireHeight * 0.72,
-        1.2,
-        1.35
-    );
-
-    // Left tall flame.
-    mainFire += flameTongue(
-        fireP,
-        -0.255,
-        0.095 + widthBoost,
-        fireHeight * 0.94,
-        3.7,
-        1.65
-    );
-
-    // Left central flame.
-    mainFire += flameTongue(
-        fireP,
-        -0.12,
-        0.082,
-        fireHeight * 0.79 + bass * 0.08,
-        6.3,
-        1.45
-    );
-
-    // Main central flame.
-    mainFire += flameTongue(
-        fireP,
-        0.015,
-        0.095,
-        fireHeight,
-        8.5,
-        1.8
-    );
-
-    // Right central flame.
-    mainFire += flameTongue(
-        fireP,
-        0.155,
-        0.085 + widthBoost,
-        fireHeight * 0.87,
-        11.3,
-        1.55
-    );
-
-    // Right tall flame.
-    mainFire += flameTongue(
-        fireP,
-        0.29,
-        0.090,
-        fireHeight * 0.91,
-        14.8,
-        2.0
-    );
-
-    // Right outer flame.
-    mainFire += flameTongue(
-        fireP,
-        0.415,
-        0.075,
-        fireHeight * 0.65,
-        17.4,
-        1.9
-    );
-
-    // --------------------------------------------------------
-    // SECONDARY FLAMES
-    // --------------------------------------------------------
-
-    vec3 secondary = smallFlames(
-        fireP,
-        energy + impact * 0.4
-    );
-
-    // --------------------------------------------------------
-    // BASE FIRE
-    // --------------------------------------------------------
-
-    float baseWidth = 0.40 + bass * 0.055;
-
-    float base = 1.0 - smoothstep(
-        baseWidth * 0.72,
-        baseWidth,
-        abs(fireP.x)
-    );
-
-    base *= 1.0 - smoothstep(
+    float globalActivity = clamp(
+        uVolume * 0.5 + uFlux * 0.25,
         0.0,
-        0.30,
-        uv.y
+        1.0
     );
 
-    // Hot central nucleus.
-    float core = exp(
-        -abs(fireP.x) * 11.0
+    // ------------------------------------------------------------
+    // 2. FONDO
+    // ------------------------------------------------------------
+
+    vec3 color = backgroundField(p, dist, angle);
+
+    // ------------------------------------------------------------
+    // 3. MEMBRANA INTERIOR — KICK / BASS
+    // ------------------------------------------------------------
+
+    float innerBase = 0.205
+        + kick * KICK_GAIN
+        + bassActivity * 0.018;
+
+    float innerAmp = 0.025
+        + bassActivity * BASS_GAIN;
+
+    float inner = membraneLine(
+        dist,
+        angle,
+        innerBase,
+        innerAmp,
+        0.0,
+        1.0,
+        5.0,
+        bassActivity,
+        0.0045
     );
 
-    core *= exp(-uv.y * 8.0);
-
-    // --------------------------------------------------------
-    // AUDIO DYNAMICS
-    // --------------------------------------------------------
-
-    float kickIntensity = 1.0 +
-                          kick * 0.25 +
-                          impact * 0.45;
-
-    float organicIntensity = 1.0 +
-                             mid * 0.08 +
-                             voice * 0.06 +
-                             secondaryImpact * 0.08;
-
-    float flicker = 0.96 +
-                    sin(uTime * 15.0) * 0.025 +
-                    sin(uTime * 23.0 + 1.7) * 0.018;
-
-    float intensity = kickIntensity *
-                      organicIntensity *
-                      flicker;
-
-    float flash = impact * 0.18 +
-                  uSnarePeak * 0.06;
-
-    // --------------------------------------------------------
-    // AMBIENT GLOW
-    // --------------------------------------------------------
-
-    float glow = exp(
-        -abs(fireP.x) * 5.0
+    float innerGlow = membraneLine(
+        dist,
+        angle,
+        innerBase,
+        innerAmp,
+        0.0,
+        1.0,
+        5.0,
+        bassActivity,
+        0.018
     );
 
-    glow *= exp(-uv.y * 4.5);
+    vec3 innerColor = mix(
+        vec3(0.05, 0.65, 1.0),
+        vec3(0.25, 0.95, 1.0),
+        bassActivity * 0.7
+    );
 
-    vec3 glowColor = vec3(
-        0.65,
-        0.065,
+    // ------------------------------------------------------------
+    // 4. MEMBRANA MEDIA — WAVEFORM / MID
+    // ------------------------------------------------------------
+
+    float middleBase = 0.355
+        + midActivity * 0.018;
+
+    float middleAmp = 0.025
+        + midActivity * MID_GAIN
+        + voice * 0.012;
+
+    float middle = membraneLine(
+        dist,
+        angle,
+        middleBase,
+        middleAmp,
+        0.32,
+        -1.0,
+        7.0,
+        midActivity + voice,
+        0.005
+    );
+
+    float middleGlow = membraneLine(
+        dist,
+        angle,
+        middleBase,
+        middleAmp,
+        0.32,
+        -1.0,
+        7.0,
+        midActivity + voice,
+        0.021
+    );
+
+    vec3 middleColor = mix(
+        vec3(0.48, 0.25, 1.0),
+        vec3(0.85, 0.48, 1.0),
+        voice * 0.6
+    );
+
+    // ------------------------------------------------------------
+    // 5. MEMBRANA EXTERIOR — TREBLE / HIHAT
+    // ------------------------------------------------------------
+
+    float outerBase = 0.475
+        + trebleActivity * 0.012;
+
+    float outerAmp = 0.018
+        + trebleActivity * TREBLE_GAIN;
+
+    float outer = membraneLine(
+        dist,
+        angle,
+        outerBase,
+        outerAmp,
+        0.67,
+        1.0,
+        11.0,
+        trebleActivity,
         0.004
     );
 
-    // --------------------------------------------------------
-    // SPARKS
-    // --------------------------------------------------------
-
-    vec3 particleColor = sparks(
-        vec2(p.x, uv.y),
-        energy + hihat
+    float outerGlow = membraneLine(
+        dist,
+        angle,
+        outerBase,
+        outerAmp,
+        0.67,
+        1.0,
+        11.0,
+        trebleActivity,
+        0.019
     );
 
-    // --------------------------------------------------------
-    // FINAL COMPOSITION
-    // --------------------------------------------------------
+    vec3 outerColor = mix(
+        vec3(1.0, 0.35, 0.68),
+        vec3(1.0, 0.78, 0.48),
+        hihat * 0.7
+    );
 
-    vec3 color = vec3(0.0);
 
-    // Ambient glow.
-    color += glowColor * glow *
-             (0.08 + bass * 0.055);
+    // ------------------------------------------------------------
+    // 7. INTERFERENCIAS ENTRE MEMBRANAS
+    // ------------------------------------------------------------
 
-    // Continuous burning base.
-    color += vec3(0.95, 0.24, 0.012) *
-             base * 0.35;
+    float interference = exp(
+        -abs(
+            dist -
+            (0.29 +
+             sin(angle * 4.0 + uTime * 0.3) * 0.012)
+        ) * 45.0
+    );
 
-    // Individual tongues.
-    color += mainFire * intensity;
+    interference *= midActivity * 0.35;
 
-    // Secondary tongues.
-    color += secondary * intensity * 0.85;
+    vec3 interferenceColor = vec3(0.45, 0.35, 1.0);
 
-    // Audio flashes.
-    color += (mainFire + secondary) * flash;
+    // ------------------------------------------------------------
+    // 8. NÚCLEO
+    // ------------------------------------------------------------
 
-    // Hot nucleus.
-    color += vec3(0.22, 0.12, 0.012) *
-             core * (0.7 + bass * 0.35);
+    vec3 core = resonantCore(dist, angle);
 
-    // Particles.
-    color += particleColor *
-             (0.55 + treble * 0.75 + uHiHatPeak * 0.5);
+    // ------------------------------------------------------------
+    // 9. ONDA DE REFERENCIA HORIZONTAL
+    // ------------------------------------------------------------
 
-    color *= 0.88 + uVolume * 0.12;
+    float wave = readWave(uv.x);
 
-    // --------------------------------------------------------
-    // TONEMAPPING
-    // --------------------------------------------------------
+    float waveY = 0.5
+        + wave * 0.055
+        * (0.5 + uVolume + voice * 0.3);
 
-    color = color / (1.0 + color * 0.85);
+    float waveDistance = abs(uv.y - waveY);
+
+    float waveLine = 1.0 - smoothstep(
+        0.0015,
+        0.004,
+        waveDistance
+    );
+
+    float waveGlow = exp(
+        -waveDistance * 42.0
+    );
+
+    // La onda queda detrás de las membranas.
+    float waveVisibility = 1.0 - smoothstep(
+        0.12,
+        0.38,
+        dist
+    );
+
+    vec3 waveColor = vec3(0.25, 0.95, 0.75);
+
+
+    // ------------------------------------------------------------
+    // 11. COMPOSICIÓN
+    // ------------------------------------------------------------
+
+    // Membrana interior
+    color += innerColor * (
+        inner * 1.25 +
+        innerGlow * 0.30
+    );
+
+    // Membrana media
+    color += middleColor * (
+        middle * 1.15 +
+        middleGlow * 0.35
+    );
+
+    // Membrana exterior
+    color += outerColor * (
+        outer * 1.2 +
+        outerGlow * 0.30
+    );
+
+    // Interferencia
+    color += interferenceColor * interference;
+
+
+    // Núcleo resonante
+    color += core;
+
+    // Onda horizontal secundaria
+    color += waveColor * (
+        waveLine * 0.25 +
+        waveGlow * 0.12
+    ) * waveVisibility;
+
+    // Destellos
+/*    color += vec3(0.45, 0.85, 1.0) * spark;
+    color += vec3(0.2, 0.65, 1.0) * flash;
+    color += vec3(1.0, 0.65, 0.9) * snareFlash;*/
+
+    // ------------------------------------------------------------
+    // 12. VIÑETA Y GAMMA
+    // ------------------------------------------------------------
+
+    float vignette = 1.0 - smoothstep(
+        0.65,
+        0.95,
+        dist
+    );
+
+    color *= vignette;
 
     color = pow(
         max(color, 0.0),
-        vec3(0.92)
+        vec3(0.9)
     );
 
     gl_FragColor = vec4(color, 1.0);

@@ -105,6 +105,7 @@ Implementado:
   - [x] Flux y centroid
   - [x] Detector de Bpm funcional en un segundo thread
 - [x] Selector de shaders
+- [x] Modo carrusel para saltar al siguiente shader en 20 segundos, y checkbox en el panel de shaders para activar / desactivar el carrusel.
 - [x] Busqueda en la librería
   - [x] Teclado en la librería : cursores y letras
 - [x] Fijar paneles de la librería y lista de canciones
@@ -113,7 +114,7 @@ Implementado:
 - [x] Teclado general para todos los paneles y la ventana principal :
   - [x] F5, F6, F7, F8 generar listas, espacio play / pausa, F1 mostrar datos de la cancion actual
 - [x] Ecualizador general
-- [x] Modo carrusel para saltar al siguiente shader en 20 segundos, y checkbox en el panel de shaders para activar / desactivar el carrusel.
+- [x] Drag & Drop desde el explorador al reproductor a una nueva cola 
 
 
 
@@ -126,7 +127,6 @@ En desarrollo (TODO) :
 - [ ]  - Decidir fftSize, o añadir una opcion para modificar el fftSize 
 
 
-- [ ] Drag & Drop desde el explorador al reproductor a una nueva cola (problemon si no esta añadida la ruta en la librería, en RAVE acabe añadiendo la ruta a la lista de rutas de las librerias de audio (y descartandola en caso de tener una ruta superior), pero... ya veremos si vale la pena.... yo ya me entiendo xd)
 - [ ] Metadatos ID3
 - [ ] Carátulas
 - [ ] Shader de hipnosapo con publicidad subliminal 3d que me ayudara a dominar el mundo. JAQUE MATE CABRONES

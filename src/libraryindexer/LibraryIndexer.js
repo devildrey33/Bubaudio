@@ -8,14 +8,7 @@
  * If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/
  */
-import {
-    readDir,
-    readTextFile,
-    writeTextFile,
-    mkdir,
-    BaseDirectory
-}
-from "@tauri-apps/plugin-fs";
+import { readDir, readTextFile, writeTextFile, mkdir, BaseDirectory } from "@tauri-apps/plugin-fs";
 
 /**
  * Normaliza una ruta para comparaciones: convierte separadores a formato
@@ -26,10 +19,7 @@ from "@tauri-apps/plugin-fs";
  * @returns {string} Representación normalizada para comparar rutas.
  */
 function normalizeTrackPath(path) {
-    return String(path ?? "")
-        .replace(/[\\/]/g, "\\")
-        .replace(/\\+$/, "")
-        .toLowerCase();
+    return String(path ?? "").replace(/[\\/]/g, "\\").replace(/\\+$/, "").toLowerCase();
 }
 
 /**
@@ -50,15 +40,7 @@ export default class LibraryIndexer extends EventTarget {
     static INDEX_VERSION = 4;
 
     // Extensiones reconocidas durante el escaneo, sin el punto inicial.
-    static SUPPORTED_FORMATS = [
-        "mp3",
-        "flac",
-        "ogg",
-        "opus",
-        "wav",
-        "m4a",
-        "aac"
-    ];
+    static SUPPORTED_FORMATS = ["mp3", "flac", "ogg", "opus", "wav", "m4a", "aac"];
 
 
     // Directorios raíz que se procesaron en el escaneo/carga más reciente.
@@ -160,6 +142,81 @@ export default class LibraryIndexer extends EventTarget {
         }
     }
 
+
+    /**
+     * Añade raíces de música nuevas al índice sin reconstruirlo: solo recorre
+     * las rutas que aún no están en #musicPaths, conservando los artistas,
+     * álbumes y pistas ya indexados (incluidos sus favoritos).
+     *
+     * @param {string|Array<string>} paths Raíces a añadir.
+     * @returns {Promise<void>}
+     * @throws {Error} Si falla el acceso/escritura.
+     */
+    async addPaths(paths) {
+        const newPaths = (Array.isArray(paths) ? paths : [paths])
+            .map(path => String(path ?? "").trim())
+            .filter(path => path)
+            .filter((path, index, array) => {
+                const key = normalizeTrackPath(path);
+                if (this.#musicPaths.some(existing =>
+                    normalizeTrackPath(existing) === key
+                )) {
+                    return false;
+                }
+                // Evita duplicar la misma raíz dentro del mismo lote.
+                return !array.slice(0, index).some(other =>
+                    normalizeTrackPath(other) === key
+                );
+            });
+
+        if (newPaths.length === 0) {
+            return;
+        }
+
+        // Los favoritos se conservan por ruta, igual que en scan().
+        const favoritesByPath = new Map(
+            this.#tracks
+                .filter(track => track.favorite === true)
+                .map(track => [normalizeTrackPath(track.path), true])
+        );
+
+        this.#musicPaths = [...this.#musicPaths, ...newPaths];
+
+        this.dispatchEvent(new CustomEvent("scanstart", {
+            detail: {
+                musicPaths: [...newPaths]
+            }
+        }));
+
+        try {
+            for (const musicPath of newPaths) {
+                await this.#scanArtists(musicPath);
+            }
+
+            for (const track of this.#tracks) {
+                track.favorite = favoritesByPath.get(
+                    normalizeTrackPath(track.path)
+                ) ?? false;
+            }
+
+            await this.save();
+            this.dispatchEvent(new CustomEvent("scancomplete", {
+                detail: {
+                    artistCount: this.artistCount,
+                    albumCount: this.albumCount,
+                    trackCount: this.trackCount
+                }
+            }));
+        }
+        catch (error) {
+            this.dispatchEvent(new CustomEvent("scanerror", {
+                detail: {
+                    error
+                }
+            }));
+            throw error;
+        }
+    }
 
     /**
      * Vacía artistas, álbumes y pistas en memoria. No modifica las raíces
@@ -353,21 +410,21 @@ export default class LibraryIndexer extends EventTarget {
         return {
             // El ID identifica esta instancia en el índice; puede cambiar en
             // un escaneo posterior, a diferencia de la ruta del archivo.
-            id      : crypto.randomUUID(),
-            artistId: artist.id,
+            id       : crypto.randomUUID(),
+            artistId : artist.id,
             // Estos valores se infieren de los nombres de las carpetas.
-            artist  : artist.name,
-            album   : album.title,
+            artist   : artist.name,
+            album    : album.title,
             // El nombre del archivo es el título mientras no se lean tags.
             title,
             // Reservado para metadatos que puedan leerse en el futuro.
-            genre   : null,
+            genre    : null,
             // Ruta absoluta que usa el reproductor para abrir el archivo.
             path,
             // Se restaura en scan() si coincide la ruta de un favorito previo.
-            favorite: false,
+            favorite : false,
             // Extensión detectada a partir del nombre.
-            format  : extension
+            format   : extension
         };
     }
 
@@ -392,9 +449,7 @@ export default class LibraryIndexer extends EventTarget {
      * @param {object} artist Registro del artista.
      */
     addArtist(artist) {
-        this.#artists.push(
-            artist
-        );
+        this.#artists.push(artist);
     }
 
 
@@ -404,9 +459,7 @@ export default class LibraryIndexer extends EventTarget {
      * @param {object} album Registro del álbum.
      */
     addAlbum(album) {
-        this.#albums.push(
-            album
-        );
+        this.#albums.push(album);
     }
 
 
@@ -440,19 +493,10 @@ export default class LibraryIndexer extends EventTarget {
      * álbumes indexados.
      */
     randomAlbum() {
-
-        if (
-            this.#albums.length === 0
-        ) {
+        if (this.#albums.length === 0) {
             return null;
         }
-
-        return this.#albums[
-            Math.floor(
-                Math.random() *
-                this.#albums.length
-            )
-        ];
+        return this.#albums[Math.floor(Math.random() * this.#albums.length)];
     }
 
 
@@ -461,17 +505,10 @@ export default class LibraryIndexer extends EventTarget {
      * no contiene pistas.
      */
     randomTrack() {
-
         if (this.#tracks.length === 0) {
             return null;
         }
-
-        return this.#tracks[
-            Math.floor(
-                Math.random() *
-                this.#tracks.length
-            )
-        ];
+        return this.#tracks[Math.floor(Math.random() * this.#tracks.length)];
     }
 
 
@@ -554,8 +591,8 @@ export default class LibraryIndexer extends EventTarget {
         await mkdir(".", {
             baseDir  : BaseDirectory.AppData,
             recursive: true
-        }
-    );        
+        });        
+
         await writeTextFile(
             LibraryIndexer.LIBRARY_FILE,
             JSON.stringify(library, null, 4), {
@@ -715,9 +752,7 @@ export default class LibraryIndexer extends EventTarget {
 
         // Normaliza el campo favorite de registros que carezcan de él o tengan
         // un valor distinto de true.
-        const storedTracks = Array.isArray(library.tracks)
-            ? library.tracks
-            : [];
+        const storedTracks = Array.isArray(library.tracks) ? library.tracks : [];
         const needsFavoriteMigration =
             library.version < LibraryIndexer.INDEX_VERSION ||
             storedTracks.some(track =>
@@ -742,14 +777,8 @@ export default class LibraryIndexer extends EventTarget {
         // Reconstruye artistas usados por los álbumes conservados. La
         // comparación por nombre permite compatibilidad con registros sin
         // artistId.
-        const artistIds = new Set(
-            this.#albums
-                .map(album => album.artistId)
-                .filter(Boolean)
-        );
-        const artistNames = new Set(
-            this.#albums.map(album => album.artist)
-        );
+        const artistIds = new Set(this.#albums.map(album => album.artistId).filter(Boolean));
+        const artistNames = new Set(this.#albums.map(album => album.artist));
 
         this.#artists = artists.filter(artist =>
             artistIds.size > 0
@@ -759,11 +788,7 @@ export default class LibraryIndexer extends EventTarget {
 
         // Persistir si hubo limpieza de referencias o migración de esquema/
         // favoritos garantiza que la siguiente carga use el formato vigente.
-        if (
-            this.#albums.length !== albums.length ||
-            this.#artists.length !== artists.length ||
-            needsFavoriteMigration
-        ) {
+        if (this.#albums.length !== albums.length || this.#artists.length !== artists.length || needsFavoriteMigration) {
             await this.save();
         }
 

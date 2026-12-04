@@ -25,6 +25,7 @@ import LibraryIndexer           from "./libraryindexer/LibraryIndexer.js";
 
 import Player                   from "./playlist/Player.js";
 import PlaylistStore            from "./playlist/PlaylistStore.js";
+import ExternalDropHandler      from "./filetransfer/ExternalDropHandler.js";
 
 
 /**
@@ -110,6 +111,7 @@ export default class Application {
         this.queuePanelResizer          = null;
         this.libraryPinController       = null;
         this.queuePinController         = null;
+        this.dropHandler                = null;
     }
 
 
@@ -318,6 +320,17 @@ export default class Application {
             this.panelQueue,
             this.playlistStore
         );
+
+        // Arrastrar y soltar de archivos/directorios externos: verifica las
+        // raíces de la biblioteca, las añade cuando faltan y reproduce los
+        // elementos soltados en una nueva lista.
+        this.dropHandler = new ExternalDropHandler({
+            settings: this.settings,
+            library: this.library,
+            player: this.player,
+            onLibraryChanged: () => this.panelLibrary?.render()
+        });
+        await this.dropHandler.init();
 
         this.nowPlayingTooltip = new NowPlayingTooltip();
         this.randomListTooltip = new RandomListTooltip();
