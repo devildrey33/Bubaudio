@@ -1,579 +1,679 @@
-// Tunel procedural para una escena fullscreen.
-// Cada pixel proyecta un rayo desde la camara y calcula donde alcanza la pared
-// cilindrica; la forma de esa pared se colorea con datos de audio y luces.
+
 precision highp float;
 
-// Coordenadas interpoladas de la superficie fullscreen, en el rango 0..1.
 varying vec2 vUv;
 
-// Tiempo global de animacion y dimensiones actuales del render.
 uniform float uTime;
-
-// Resolucion
 uniform vec2 uResolution;
 
-// Energía global del espectro completo (0..1).
-// Útil para brillo general, intensidad de efectos o reactividad global.
-uniform float uVolume;
-
-// Energía media de frecuencias graves (20-250 Hz).
-// Adecuado para movimientos lentos, escalado y deformaciones amplias.
 uniform float uBass;
-
-// Energía media de frecuencias medias (250 Hz-4 kHz).
-// Suele contener gran parte de instrumentos melódicos y voces.
 uniform float uMid;
-
-// Energía media de frecuencias agudas (4-16 kHz).
-// Útil para detalles rápidos, destellos y partículas.
 uniform float uTreble;
 
-// Transitorio de graves normalizado (0..1).
-// Genera pulsos cuando los graves aumentan bruscamente.
-// Ideal para disparar eventos visuales sincronizados con el ritmo.
-uniform float uBeat;
-
-// Transitorio de medios normalizado (0..1).
-// Detecta incrementos rápidos en las frecuencias medias.
-uniform float uMidBeat;
-
-// Transitorio de agudos normalizado (0..1).
-// Detecta incrementos rápidos en las frecuencias altas.
-uniform float uTrebleBeat;
-
-// ------------------------------------------------------------------
-// Análisis musical orientado a instrumentos.
-// Todos los valores están normalizados aproximadamente a 0..1.
-// Son señales continuas suavizadas, no pulsos instantáneos.
-// ------------------------------------------------------------------
-
-// Energía asociada al bombo (aprox. 40-100 Hz).
-// Ideal para pulsaciones, escalado global y expansión de estructuras.
 uniform float uKick;
-
-// Energía asociada a la caja (aprox. 150-300 Hz).
-// Útil para actividad rítmica secundaria y animaciones percusivas.
 uniform float uSnare;
-
-// Energía asociada a voces e instrumentos predominantes
-// de la zona media (aprox. 500-3000 Hz).
-// Funciona bien para deformaciones orgánicas y variaciones cromáticas.
 uniform float uVoice;
-
-// Energía asociada a platos, hi-hats y contenido brillante
-// (aprox. 6-12 kHz).
-// Muy útil para partículas, chispas y microdetalle.
 uniform float uHiHat;
 
-// ------------------------------------------------------------------
-// Peaks musicales.
-// Todos los valores están normalizados entre 0 y 1.
-// Representan eventos rápidos y transitorios, no energía sostenida.
-// Ideales para flashes, pulsos y efectos instantáneos.
-// ------------------------------------------------------------------
-
-// Pico de energía del bombo.
-// Suele coincidir con el impacto principal del ritmo.
 uniform float uKickPeak;
-
-// Pico de energía de la caja.
-// Muy útil para destellos cortos y respuestas percusivas.
 uniform float uSnarePeak;
-
-// Pico de energía asociado a voces prominentes.
-// Adecuado para activar efectos localizados o actividad neuronal.
 uniform float uVoicePeak;
-
-// Pico de energía asociado a platos y hi-hats.
-// Ideal para generar chispas, partículas y efectos de alta frecuencia.
 uniform float uHiHatPeak;
 
-// Pico de energía de las frecuencias medias.
-// Escala horizontalmente todo el túnel y sus elementos proyectados.
-uniform float uMidPeak;
+#define MAX_STEPS 120
+#define MAX_DIST 30.0
+#define SURF_DIST 0.0015
 
-// Pico de energía de las frecuencias graves.
-// Escala verticalmente todo el túnel y sus elementos proyectados.
-uniform float uBassPeak;
+const float PI = 3.14159265359;
+const float PERIOD = 2.8;
 
-// Texturas 1D : espectro de frecuencias y forma de onda.
-uniform sampler2D uSpectrum;
-uniform sampler2D uWaveform;
-// Textura 2D : espectrograma 
-uniform sampler2D uFFTHistory;
-// Indice actual del espectrograma
-uniform float uFFTHistoryOffset;
+// --------------------------------------------------
+// AUDIO RESPONSE
+// --------------------------------------------------
 
-#define PI 3.14159265359
-#define TAU 6.28318530718
-
-// ============================================================================
-// CONTROLES PRINCIPALES — valores fáciles de ajustar
-// ============================================================================
-
-// Rotación inicial y velocidad de rotación global.
-// En esta convención, los valores negativos giran en sentido horario.
-#define VIEW_ROTATION          -0.78539816339
-#define ROTATION_SPEED         0.035
-
-// Movimiento del túnel y de las partículas.
-#define TUNNEL_SPEED           -8.8
-#define PARTICLE_SPEED         2.0
-
-// Geometría general del túnel.
-#define BASE_WALL_RADIUS       1.42
-#define TUNNEL_RAY_SCALE       1.18
-#define TUNNEL_RAY_Z           1.5
-#define TUNNEL_SECTORS         20.0
-#define TUNNEL_CELL_LENGTH     2.3
-
-// Anillos: profundidad, expansión con el beat y aspecto visual.
-#define RING_DEPTH_OFFSET      1.0
-#define RING_RADIUS_PULSE      0.18
-#define RING_CORE_SHARPNESS    85.0
-#define RING_GLOW_SHARPNESS    18.0
-#define RING_COLOR_SPEED       0.075
-#define RING_COLOR_BEAT_SHIFT  0.18
-#define RING_COLOR_SPATIAL_SHIFT 0.22
-#define RING_CORE_INTENSITY    0.72
-#define RING_CORE_BEAT_GAIN    0.35
-#define RING_GLOW_INTENSITY    0.18
-#define RING_GLOW_BEAT_GAIN    0.20
-
-// Campo de partículas.
-#define PARTICLE_COUNT         28
-#define PARTICLE_DEPTH         40.0
-
-// Reactividad global de toda la escena.
-// Afecta al túnel, anillos, paneles, portal y partículas.
-// Valores más altos producen una deformación más intensa.
-#define SCENE_WIDTH_REACTIVITY  0.10
-#define SCENE_HEIGHT_REACTIVITY 0.20
-
-// ============================================================================
-
-// Valor pseudoaleatorio estable para cada indice de particula. Al no depender
-// del tiempo, cada aguja conserva su angulo, distancia y color entre frames.
-float particleHash(float value) {
-    return fract(sin(value * 127.1 + 311.7) * 43758.5453);
+float kickDrive() {
+    return clamp(uKick * 1.45 + uKickPeak * 0.85, 0.0, 1.0);
 }
 
-// Paleta ciclica de colores saturados, desplazada por una fase temporal.
-vec3 vividPalette(float phase) {
-    return 0.5 + 0.5 * cos(TAU * (phase + vec3(0.0, 0.333, 0.667)));
+float snareDrive() {
+    return clamp(uSnare * 1.4 + uSnarePeak * 0.9, 0.0, 1.0);
 }
 
-void main() {
-    // Limitar las entradas de audio evita valores fuera del rango esperado.
-    float time = max(uTime, 0.0);
-    float bass = clamp(uBass, 0.0, 1.0);
-    float mid = clamp(uMid, 0.0, 1.0);
-    float treble = clamp(uTreble, 0.0, 1.0);
-    float volume = clamp(uVolume, 0.0, 1.0);
-    float beat = clamp(uBeat, 0.0, 1.0);
-    float midBeat = clamp(uMidBeat, 0.0, 1.0);
-    float trebleBeat = clamp(uTrebleBeat, 0.0, 1.0);
-    // Picos usados para deformar toda la escena.
-    // La caja controla el ancho y el bombo controla la altura.
-    float snarePeak = clamp(uSnarePeak, 0.0, 1.0);
-    float kickPeak = clamp(uKickPeak, 0.0, 1.0);
-    float audioEnergy = clamp(
-        bass * 0.3 + mid * 0.25 + treble * 0.2 + volume * 0.25
-        + beat * 0.15 + midBeat * 0.12 + trebleBeat * 0.12,
-        0.0,
-        1.0
-    );
-    float hueCycle = fract(time * 0.035 + uVoice * 0.12);
-    float beatStrength = clamp(uKickPeak + uSnarePeak + uHiHatPeak, 0.0, 1.5);
+float voiceDrive() {
+    return clamp(uVoice * 1.5 + uVoicePeak * 0.8, 0.0, 1.0);
+}
 
-    // Suma de los tres detectores de beat. Se normaliza a 0..1 para
-    // controlar de forma estable el pulso del radio de los anillos.
-    float ringBeatSum = clamp(uKickPeak + uSnarePeak + uHiHatPeak, 0.0, 3.0);
-    float ringBeatPulse = ringBeatSum / 3.0;
+float hatDrive() {
+    return clamp(uHiHat * 1.5 + uHiHatPeak * 0.9, 0.0, 1.0);
+}
 
-    vec3 bassBeatColor = vividPalette(hueCycle);
-    vec3 midBeatColor = vividPalette(hueCycle + 0.333);
-    vec3 trebleBeatColor = vividPalette(hueCycle + 0.667);
-    vec3 beatEmission = beat * bassBeatColor
-                      + midBeat * midBeatColor
-                      + trebleBeat * trebleBeatColor;
-    vec3 activeBeatColor = beatEmission / max(beat + midBeat + trebleBeat, 0.001);
+// --------------------------------------------------
+// ROTATION
+// --------------------------------------------------
 
-    // Pasar de UV a coordenadas centradas y corregir el aspecto para que los
-    // circulos sigan siendo circulos tambien en pantallas panoramicas.
-    vec2 screen = vUv * 2.0 - 1.0;
-    screen.x *= uResolution.x / uResolution.y;
-    // Rotación global lenta y continua. El signo negativo hace que avance
-    // en sentido de las agujas del reloj según esta transformación.
-    float viewRotation = VIEW_ROTATION - time * ROTATION_SPEED;
-    float rotationCos = cos(viewRotation);
-    float rotationSin = sin(viewRotation);
-    screen = vec2(
-        screen.x * rotationCos - screen.y * rotationSin,
-        screen.x * rotationSin + screen.y * rotationCos
-    );
+mat2 rot(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return mat2(c, -s, s, c);
+}
 
-    // Deformación global de toda la escena.
-    // uSnarePeak controla el ancho y uKickPeak controla la altura.
-    // Se aplica antes de todos los cálculos geométricos para que afecte por
-    // igual al túnel, anillos, paneles, portal y partículas.
-    float sceneWidthScale = 1.0 + snarePeak * SCENE_WIDTH_REACTIVITY;
-    float sceneHeightScale = 1.0 + kickPeak * SCENE_HEIGHT_REACTIVITY;
-    screen *= vec2(sceneWidthScale, sceneHeightScale);
+// --------------------------------------------------
+// BOX SDF
+// --------------------------------------------------
 
-    float screenRadius = length(screen);
+float sdBox(vec3 p, vec3 b) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) +
+           min(max(q.x, max(q.y, q.z)), 0.0);
+}
 
-    // El desplazamiento del patron solo crece con el tiempo: el tunel nunca
-    // retrocede. El rayo apunta hacia +Z, desde la camara hacia el fondo.
-    float forwardTravel = time * TUNNEL_SPEED;
-    vec3 rayDirection = normalize(vec3(screen * TUNNEL_RAY_SCALE, TUNNEL_RAY_Z));
-    float rayAngle = atan(rayDirection.y, rayDirection.x);
-    float angle01 = fract(rayAngle / TAU + 0.5);
-    float sectorPosition = angle01 * TUNNEL_SECTORS;
-    float sectorId = floor(sectorPosition);
-    float sectorPhase = fract(sectorPosition);
-    float barPanel = mod(sectorId, 2.0);
+// --------------------------------------------------
+// OCTAHEDRON SDF
+// --------------------------------------------------
 
-    // Leer la forma de onda interpolando entre texeles. Las muestras se toman
-    // en el centro de cada texel y el indice siguiente envuelve en el extremo,
-    // evitando escalones en el cierre circular.
-    const float WAVEFORM_SIZE = 1024.0;
-    float waveformPosition = angle01 * WAVEFORM_SIZE;
-    float waveformIndex = floor(waveformPosition);
-    float waveformBlend = fract(waveformPosition);
-    float waveformSampleA = texture2D(
-        uWaveform,
-        vec2((waveformIndex + 0.5) / WAVEFORM_SIZE, 0.5)
-    ).r;
-    float waveformSampleB = texture2D(
-        uWaveform,
-        vec2((mod(waveformIndex + 1.0, WAVEFORM_SIZE) + 0.5) / WAVEFORM_SIZE, 0.5)
-    ).r;
-    float waveform = mix(waveformSampleA, waveformSampleB, waveformBlend) * 2.0 - 1.0;
+float sdOctahedron(vec3 p, float s) {
+    return (abs(p.x) + abs(p.y) + abs(p.z) - s) * 0.57735;
+}
 
-    // El espectro se distribuye alrededor de la circunferencia; el exponente
-    // da mas resolucion visual a las frecuencias bajas.
-    float spectrum = texture2D(uSpectrum, vec2(pow(angle01, 1.35), 0.0)).r;
-    spectrum = clamp(spectrum, 0.0, 1.0);
+// --------------------------------------------------
+// OCTAGON SDF
+// --------------------------------------------------
 
-    // Interseccion del rayo con la pared. La forma de onda, los graves y los
-    // tres tipos de beat deforman el radio, pero nunca invierten el avance.
-    float wallRadius = BASE_WALL_RADIUS
-                    + waveform * (0.11 + uKick * 0.08) * (1.0 - barPanel)
-                    + uKick * 0.04
-                    + uKickPeak * 0.06
-                    + uSnarePeak * 0.02;
-    float radialRay = max(length(rayDirection.xy), 0.04);
-    float hitDistance = wallRadius / radialRay;
-    vec3 wallPosition = rayDirection * hitDistance;
-    float tunnelZ = wallPosition.z + forwardTravel;
+float sdOctagon(vec2 p, float radius) {
+    float d = -1000.0;
 
-    // Anillos estructurales desplazados ligeramente hacia el fondo del túnel.
-    // Su posición es estable y ya no reacciona a ningún uniform de audio.
-    // El movimiento que conservan es únicamente el avance normal del túnel.
-    float ringRadius = BASE_WALL_RADIUS;
-    float staticRingHitDistance = ringRadius / radialRay;
-
-    float staticTunnelZ = rayDirection.z * staticRingHitDistance
-                        + forwardTravel
-                        + float(RING_DEPTH_OFFSET);
-    float staticAxialPhase = fract(staticTunnelZ / TUNNEL_CELL_LENGTH);
-    float staticAxialEdge = min(staticAxialPhase, 1.0 - staticAxialPhase);
-    float staticRingCore = exp(-staticAxialEdge * RING_CORE_SHARPNESS);
-    float staticRingGlow = exp(-staticAxialEdge * RING_GLOW_SHARPNESS);
-
-    // Dividir la pared en 20 sectores angulares y paneles repetidos en Z.
-    // Los sectores pares conservan el osciloscopio; los impares reservaran
-    // su superficie para barras de espectro.
-    float angularEdge = min(sectorPhase, 1.0 - sectorPhase);
-
-    // Profundidad estable para paneles y barras.
-    // No depende de wallRadius, waveform ni de uniforms de audio que puedan
-    // cambiar entre frames; así las barras avanzan de forma uniforme como los
-    // anillos y no producen saltos en el eje Z.
-    float stableWallHitDistance = BASE_WALL_RADIUS / radialRay;
-    float stableTunnelZ = rayDirection.z * stableWallHitDistance + forwardTravel;
-    float axialCell = fract(stableTunnelZ / TUNNEL_CELL_LENGTH);
-    float axialEdge = min(axialCell, 1.0 - axialCell);
-    float panelMask = smoothstep(0.018, 0.075, angularEdge)
-                    * smoothstep(0.025, 0.10, axialEdge);
-    float seamWidth = 120.0 / (1.0 + beatStrength * 1.2);
-    float angularSeam = exp(-angularEdge * seamWidth);
-    float axialSeam = exp(-axialEdge * 75.0);
-
-    float ringCore = exp(-axialEdge * 85.0);
-    float ringGlow = exp(-axialEdge * 18.0);
-    float panelId = floor(sectorPosition);
-    float ringId = floor(stableTunnelZ / TUNNEL_CELL_LENGTH);
-    float panelAlternate = mod(panelId + ringId, 2.0);
-    float panelShade = 0.72 + panelAlternate * 0.28 + spectrum * 0.18;
-
-    // Paleta de materiales y luces. La normal apunta hacia el interior del
-    // tunel para calcular la iluminacion de sus paneles.
-    vec3 cyan = vividPalette(hueCycle + 0.5);
-    vec3 violet = vividPalette(hueCycle + 0.83);
-    vec3 warmLight = vividPalette(hueCycle + 0.16);
-    vec3 neon = mix(
-        cyan,
-        violet,
-        0.5 + 0.5 * sin(rayAngle * 2.0 + tunnelZ * 0.12)
-    );
-    vec3 inwardNormal = -normalize(vec3(
-        cos(rayAngle),
-        sin(rayAngle),
-        0.0
-    ));
-    vec3 keyLight = normalize(vec3(-0.45, 0.55, -0.8));
-    float diffuse = 0.35 + 0.65 * max(dot(inwardNormal, keyLight), 0.0);
-
-    vec3 wallColor = mix(
-        vec3(0.006, 0.012, 0.038),
-        vec3(0.018, 0.052, 0.12),
-        panelShade * panelMask
-    );
-    wallColor *= diffuse;
-
-    // Resplandor de juntas y anillos: su intensidad puede responder al nivel
-    // de audio sin alterar la direccion de movimiento.
-    wallColor += neon * (angularSeam * 0.48 + axialSeam * 0.22);
-    wallColor += activeBeatColor * angularSeam * beatStrength * 2.2;
-    wallColor += vec3(1.0) * angularSeam * beatStrength * 0.35;
-    wallColor += neon * ringGlow * (0.10 + audioEnergy * 0.22);
-
-    // En los paneles pares, mantener la linea luminosa que acompana el nivel
-    // del espectro. Los impares la sustituyen por un pequeno grafico de barras.
-    float stripCenter = 0.22 + 0.56 * fract(panelId * 0.618);
-    float spectralStrip = exp(-abs(axialCell - stripCenter) * 90.0)
-                        * panelMask
-                        * (1.0 - barPanel)
-                        * smoothstep(0.04, 0.72, spectrum);
-    wallColor += mix(cyan, warmLight, treble)
-               * spectralStrip
-               * (0.45 + spectrum * 2.2 + treble * 0.35);
-
-    // Cada panel impar contiene 16 barras distribuidas por su ancho angular;
-    // la altura de cada una responde a una banda del espectro.
-    const float BARS_PER_PANEL = 16.0;
-    float barPosition = sectorPhase * BARS_PER_PANEL;
-    float barIndex = floor(barPosition);
-    float barPhase = fract(barPosition);
-    float spectrumBin = (floor(panelId * 0.5) * BARS_PER_PANEL
-                       + barIndex + 0.5) / (10.0 * BARS_PER_PANEL);
-    float barLevel = texture2D(
-        uSpectrum,
-        vec2(pow(spectrumBin, 1.35), 0.0)
-    ).r;
-    barLevel = clamp(barLevel, 0.0, 1.0);
-
-    // Los espacios entre barras conservan su forma vertical. Se limita la
-    // altura al 25% de la escala anterior para que el grafico sea mas compacto.
-    float barGapMask = smoothstep(0.08, 0.18, barPhase)
-                     * (1.0 - smoothstep(0.82, 0.92, barPhase));
-    float barVertical = clamp((axialCell - 0.08) / 0.84, 0.0, 1.0);
-    float barHeight = (0.12 + barLevel * 0.82) * 0.25;
-    float barHeightMask = 1.0 - smoothstep(
-        barHeight - 0.035,
-        barHeight + 0.035,
-        barVertical
-    );
-    float barMask = barPanel * panelMask * barGapMask * barHeightMask
-                  * smoothstep(0.025, 0.22, barLevel);
-    wallColor += mix(cyan, warmLight, treble * 0.7)
-               * barMask
-               * (0.45 + barLevel * 2.4);
-
-    // Los beats colorean los anillos dinamicos; los agudos anaden un acento
-    // calido en las juntas verticales.
-    float pulseLight = beat * 1.25 + midBeat * 0.9 + trebleBeat * 0.75;
-    wallColor += cyan * ringCore * (0.35 + pulseLight * 2.2);
-    wallColor += warmLight * angularSeam * trebleBeat * 0.55;
-
-    // Atenuar la pared con la distancia.
-    float distanceFade = exp(-hitDistance * 0.018);
-    wallColor *= 0.34 + 0.66 * distanceFade;
-
-    // Paleta vistosa animada. El núcleo y el halo usan fases cercanas para
-    // conservar coherencia cromática sin que el anillo sea blanco fijo.
-    float ringColorPhase = fract(
-        time * RING_COLOR_SPEED
-        + ringBeatPulse * RING_COLOR_BEAT_SHIFT
-        + staticAxialPhase * RING_COLOR_SPATIAL_SHIFT
-    );
-    vec3 ringColor = vividPalette(ringColorPhase);
-    vec3 ringGlowColor = vividPalette(ringColorPhase + 0.12);
-
-    float staticDistanceFade = exp(-staticRingHitDistance * 0.018);
-    wallColor += ringColor
-               * staticRingCore
-               * (RING_CORE_INTENSITY + ringBeatPulse * RING_CORE_BEAT_GAIN)
-               * (0.34 + 0.66 * staticDistanceFade);
-    wallColor += ringGlowColor
-               * staticRingGlow
-               * (RING_GLOW_INTENSITY + ringBeatPulse * RING_GLOW_BEAT_GAIN)
-               * (0.34 + 0.66 * staticDistanceFade);
-
-    // Fondo oscuro y portal de fuga al centro. La pared aparece gradualmente
-    // desde el centro para ocultar la singularidad del cilindro infinito.
-    vec3 portalColor = vec3(0.003, 0.008, 0.028);
-    portalColor += cyan * exp(-dot(screen, screen) * 20.0)
-                 * (0.10 + audioEnergy * 0.24 + beat * 0.4);
-    float wallVisibility = smoothstep(0.015, 0.16, screenRadius);
-    vec3 color = mix(portalColor, wallColor, wallVisibility);
-
-    // Aro y brillo del portal frontal; su radio pulsa suavemente con graves y
-    // beats, y el punto central aporta una referencia de profundidad.
-    float portalRadius = 0.085 + uKickPeak * 0.025 + uKick * 0.01;
-
-    float portalRing = exp(-pow((screenRadius - portalRadius) / 0.012, 2.0));
-    color += cyan * portalRing * (0.35 + beat * 1.8 + midBeat * 0.8);
-    color += vec3(0.75, 0.9, 1.0) * exp(-screenRadius * 34.0)
-           * (0.18 + volume * 0.25 + beat * 0.45);
-
-    // La esfera central crece con cualquiera de los tres detectores de beat.
-    // Cada banda aporta su propio color y su energia de emision.
-    float sphereBeatStrength = clamp(uKickPeak + uSnarePeak * 0.7 + uVoicePeak * 0.3, 0.0, 1.5);
-    float sphereRadius = 0.038 + sphereBeatStrength * 0.024;
-    vec2 spherePosition = screen / sphereRadius;
-    float sphereDistanceSquared = dot(spherePosition, spherePosition);
-    float sphereMask = 1.0 - smoothstep(
-        0.90,
-        1.0,
-        sqrt(sphereDistanceSquared)
-    );
-    float sphereZ = sqrt(max(0.001, 1.0 - sphereDistanceSquared));
-    vec3 sphereNormal = normalize(vec3(-spherePosition, sphereZ));
-    vec3 sphereLightDirection = normalize(vec3(-0.45, 0.65, 0.75));
-    float sphereDiffuse = max(dot(sphereNormal, sphereLightDirection), 0.0);
-    float sphereHighlight = pow(
-        max(
-            dot(
-                reflect(-sphereLightDirection, sphereNormal),
-                vec3(0.0, 0.0, 1.0)
-            ),
-            0.0
-        ),
-        18.0
-    );
-    float sphereRim = pow(1.0 - sphereZ, 2.0);
-    vec3 sphereBaseColor = mix(
-        vec3(0.025, 0.07, 0.24),
-        activeBeatColor,
-        clamp(beatStrength, 0.0, 1.0)
-    );
-    vec3 sphereSurface = sphereBaseColor * (0.22 + sphereDiffuse * 0.9)
-                       + vec3(1.0) * sphereHighlight * 1.1
-                       + sphereBaseColor * sphereRim * 0.45;
-    color += sphereSurface * sphereMask * (1.0 + sphereBeatStrength * 0.45);
-
-    // Emision aditiva y halo alrededor de la esfera, tintados por el beat activo.
-    float sphereHalo = exp(
-        -dot(screen, screen) / (sphereRadius * sphereRadius * 5.0)
-    );
-    color += beatEmission * sphereHalo * 4.5;
-    color += vec3(1.0) * sphereHalo * sphereBeatStrength * 0.8;
-    color += vividPalette(hueCycle + 0.25) * uVoicePeak * sphereHalo * 1.8;
-
-    // Campo de agujas. Cada indice recibe una posicion inicial estable dentro
-    // de un tramo profundo del tunel; al restar el avance, se acerca a camara.
-    float beatDrive = clamp(uKickPeak * 1.0 + uSnarePeak * 0.8 + uHiHatPeak * 0.4, 0.0, 1.5);
-    
-    for (int particleIndex = 0; particleIndex < PARTICLE_COUNT; particleIndex++) {
-        float seed = particleHash(float(particleIndex) + 7.31);
-        float particleAngle = TAU * fract(seed * 13.17);
-        float particleRadius = 0.12 + fract(seed * 21.73) * 1.22;
-        float particleStartZ = fract(seed * 37.17) * PARTICLE_DEPTH;
-        float particleZ = 0.45 + mod(particleStartZ - forwardTravel * PARTICLE_SPEED, PARTICLE_DEPTH);
-
-        // Proyeccion perspectiva: al acercarse a Z=0, las agujas se desplazan
-        // hacia fuera y aumentan de tamano. Su posicion queda dentro del tunel.
-        vec2 particlePosition = vec2(cos(particleAngle), sin(particleAngle))
-                              * particleRadius
-                              * (1.27 / max(particleZ, 0.12));
-
-        // Tamano minimo en pixeles para que las particulas lejanas sigan siendo
-        // visibles; los beats tambien las ensanchan y las hacen crecer.
-        float particleSize = min(
-            max(
-                (0.010 + fract(seed * 9.71) * 0.008 + beatDrive * 0.010)
-                    / max(particleZ, 0.4),
-                2.4 / uResolution.y
-            ),
-            0.06
-        );
-        vec2 particleDelta = screen - particlePosition;
-        vec2 travelDirection = normalize(particlePosition + vec2(0.00001, 0.0));
-        vec2 sideDirection = vec2(-travelDirection.y, travelDirection.x);
-        float alongNeedle = dot(particleDelta, travelDirection);
-        float acrossNeedle = abs(dot(particleDelta, sideDirection));
-
-        // La trayectoria aparente de avance va desde el centro hacia el borde:
-        // la punta queda delante y la cola se afina hacia el punto de fuga.
-        float needleLength = particleSize * (7.5 + beatDrive * 3.0);
-        float needlePosition = clamp(-alongNeedle / needleLength, 0.0, 1.0);
-        float needleWidth = particleSize * mix(0.45, 0.10, needlePosition);
-        float tailFade = smoothstep(
-            -needleLength - particleSize * 0.35,
-            -needleLength,
-            alongNeedle
-        );
-        float headFade = 1.0 - smoothstep(
-            -particleSize * 0.15,
-            particleSize * 0.2,
-            alongNeedle
-        );
-        float needleMask = tailFade * headFade;
-
-        // Tres capas de brillo: nucleo fino, halo cercano y bloom mas ancho;
-        // una punta adicional hace que cada aguja destaque en los beats.
-        float needleCore = exp(
-            -acrossNeedle * acrossNeedle
-                / max(needleWidth * needleWidth * 0.22, 0.000001)
-        ) * needleMask;
-        float needleGlow = exp(
-            -acrossNeedle * acrossNeedle
-                / max(needleWidth * needleWidth * 12.0, 0.000001)
-        ) * needleMask;
-        float needleBloom = exp(
-            -acrossNeedle * acrossNeedle
-                / max(needleWidth * needleWidth * 24.0, 0.000001)
-        ) * needleMask;
-        float needleHead = exp(
-            -alongNeedle * alongNeedle
-                / max(particleSize * particleSize * 0.18, 0.000001)
-            -acrossNeedle * acrossNeedle
-                / max(particleSize * particleSize * 0.12, 0.000001)
-        );
-
-        // Desvanecer al pasar junto a la camara y al reaparecer al fondo evita
-        // saltos visibles cuando Z se envuelve al inicio del tramo.
-        float nearFade = smoothstep(0.45, 1.15, particleZ);
-        float farFade = 1.0 - smoothstep(36.0, 40.5, particleZ);
-        float depthVisibility = 1.0 - smoothstep(24.0, 40.0, particleZ) * 0.35;
-
-        // El agudo desplaza el matiz hacia tonos calidos; el beat blanquea la
-        // aguja y eleva su energia para que destaque sobre la pared.
-        vec3 particleColor = mix(
-            cyan,
-            warmLight,
-            fract(seed * 5.37) * treble
-        );
-        particleColor = mix(
-            particleColor,
-            vec3(0.88, 0.96, 1.0),
-            clamp(beatDrive * 0.65, 0.0, 0.95)
-        );
-        color += particleColor
-               * (needleCore * 2.6 + needleGlow * 1.4
-                  + needleBloom * 0.8 + needleHead * 3.2)
-               * (0.35 + volume * 0.3 + beatDrive * 4.2)
-               * nearFade
-               * farFade
-               * depthVisibility;
+    for(int i = 0; i < 8; i++) {
+        float a = float(i) * PI / 4.0;
+        vec2 n = vec2(cos(a), sin(a));
+        d = max(d, dot(p, n) - radius);
     }
 
-    // Vigneta, tonemapping exponencial y correccion gamma para la salida final.
-    color = 1.0 - exp(-color * (1.25 + audioEnergy * 0.35));
-    color = pow(max(color, 0.0), vec3(1.0 / 2.2));
+    return d;
+}
+
+// --------------------------------------------------
+// FRACTAL FOLDING
+// --------------------------------------------------
+
+float fractalDetail(vec3 p) {
+    vec3 z = p;
+    float dr = 1.0;
+    float scale = -1.65;
+
+    for(int i = 0; i < 4; i++) {
+        z = clamp(z, -1.0, 1.0) * 2.0 - z;
+
+        float r2 = dot(z, z);
+
+        if(r2 < 0.25) {
+            z *= 4.0;
+            dr *= 4.0;
+        }
+        else if(r2 < 1.0) {
+            z /= r2;
+            dr /= r2;
+        }
+
+        z = z * scale + p;
+        dr = dr * abs(scale) + 1.0;
+    }
+
+    return length(z) / max(dr, 0.0001);
+}
+
+// --------------------------------------------------
+// FRACTAL WALL DETAILS
+// --------------------------------------------------
+
+float wallFractal(vec3 p) {
+    vec3 q = p;
+
+    q.xy *= rot(0.12 * sin(p.z * 2.0 + uTime * 0.2));
+
+    float d = fractalDetail(q * 1.2);
+
+    return d * 0.75;
+}
+
+// --------------------------------------------------
+// KINETIC IRIS
+// KICK: APERTURE OPENING
+// --------------------------------------------------
+
+float irisPanels(vec2 p, float z) {
+    float d = 100.0;
+
+    float kick = kickDrive();
+
+    float breathing = sin(uTime * 1.1) * 0.025;
+
+    float opening =
+        0.68 +
+        kick * 0.48 +
+        uBass * 0.07 +
+        breathing;
+
+    float outerRadius = 1.95;
+
+    float spin =
+        uTime * (0.13 + uMid * 0.12) +
+        sin(uTime * 0.35) * 0.035;
+
+    for(int i = 0; i < 8; i++) {
+        float index = float(i);
+
+        float a = index * PI / 4.0 + spin;
+
+        vec2 n = vec2(cos(a), sin(a));
+        vec2 tangent = vec2(-n.y, n.x);
+
+        float bladeMotion =
+            sin(uTime * 0.65 + index * 0.8) * 0.025;
+
+        float radialCenter =
+            (opening + outerRadius) * 0.5 + bladeMotion;
+
+        float radialLength =
+            max((outerRadius - opening) * 0.5, 0.12);
+
+        vec3 q = vec3(
+            dot(p, n) - radialCenter,
+            dot(p, tangent),
+            z
+        );
+
+        float blade = sdBox(
+            q,
+            vec3(
+                radialLength,
+                0.19,
+                0.065
+            )
+        );
+
+        d = min(d, blade);
+    }
+
+    return d;
+}
+
+// --------------------------------------------------
+// MECHANICAL WALL PANELS
+// SNARE: PIVOTING
+// VOICE: RADIAL SLIDING
+// --------------------------------------------------
+
+float wallPanels(vec2 p, float z) {
+    float d = 100.0;
+
+    float snare = snareDrive();
+    float voice = voiceDrive();
+
+    for(int i = 0; i < 8; i++) {
+        float index = float(i);
+
+        float baseAngle = index * PI / 4.0;
+
+        float direction = mod(index, 2.0) < 1.0 ? 1.0 : -1.0;
+
+        float pivot =
+            direction *
+            snare *
+            (0.10 + uSnarePeak * 0.12);
+
+        float idlePivot =
+            sin(uTime * 0.75 + index * 1.4) * 0.025;
+
+        float a = baseAngle + pivot + idlePivot;
+
+        vec2 n = vec2(cos(a), sin(a));
+        vec2 tangent = vec2(-n.y, n.x);
+
+        float voiceMotion =
+            sin(uTime * 1.1 + index * 0.65 + z * 1.6) *
+            (0.025 + voice * 0.105);
+
+        float snareSlide =
+            direction * snare * 0.055;
+
+        vec3 q = vec3(
+            dot(p, tangent) - snareSlide,
+            dot(p, n) - 1.84 - voiceMotion,
+            z
+        );
+
+        float panel = sdBox(
+            q,
+            vec3(0.48, 0.105, 0.48)
+        );
+
+        d = min(d, panel);
+    }
+
+    return d;
+}
+
+// --------------------------------------------------
+// ROTATING OCTAGONAL RINGS
+// MID: ROTATION
+// BASS: SUBTLE RADIAL PULSE
+// --------------------------------------------------
+
+float structuralRing(vec2 p, float z) {
+    float mid = clamp(uMid * 1.4, 0.0, 1.0);
+
+    float rotation =
+        uTime * (0.10 + mid * 0.28) +
+        sin(uTime * 0.4) * 0.025;
+
+    vec2 q = p * rot(rotation);
+
+    float radius =
+        1.84 +
+        sin(uTime * 0.8 + z * 0.4) * 0.012 +
+        uBass * 0.025;
+
+    float ringShape =
+        abs(sdOctagon(q, radius)) - 0.055;
+
+    float ringThickness =
+        abs(z) - 0.075;
+
+    return max(ringShape, ringThickness);
+}
+
+// --------------------------------------------------
+// LONGITUDINAL RIBS
+// HI-HAT: VIBRATION
+// TREBLE: MICRO-MOVEMENT
+// --------------------------------------------------
+
+float longitudinalRibs(vec2 p, float z) {
+    float d = 100.0;
+
+    float hat = hatDrive();
+    float treble = clamp(uTreble * 1.5, 0.0, 1.0);
+
+    for(int i = 0; i < 8; i++) {
+        float index = float(i);
+
+        float a =
+            PI / 8.0 +
+            index * PI / 4.0;
+
+        float angularVibration =
+            sin(uTime * (5.0 + treble * 3.0) + index * 1.7) *
+            (0.006 + hat * 0.035);
+
+        a += angularVibration;
+
+        vec2 n = vec2(cos(a), sin(a));
+        vec2 t = vec2(-n.y, n.x);
+
+        float radialMotion =
+            sin(uTime * 3.0 + index * 1.3) *
+            (0.008 + hat * 0.018);
+
+        vec3 q = vec3(
+            dot(p, n) - 1.94 - radialMotion,
+            dot(p, t),
+            z
+        );
+
+        float vibration =
+            sin(uTime * (8.0 + treble * 5.0) + index * 2.0) *
+            (0.006 + hat * 0.035);
+
+        float rib = sdBox(
+            q,
+            vec3(
+                0.075,
+                0.075 + vibration,
+                1.35
+            )
+        );
+
+        d = min(d, rib);
+    }
+
+    return d;
+}
+
+// --------------------------------------------------
+// CENTRAL PRISMATIC REACTOR
+// COMPACT OPEN STRUCTURE
+// --------------------------------------------------
+
+float centralReactor(vec2 p, float z) {
+    float kick = kickDrive();
+    float snare = snareDrive();
+    float hat = hatDrive();
+
+    vec3 q = vec3(p, z);
+
+    // Independent 3D rotation.
+    q.xy *= rot(uTime * 0.24);
+    q.xz *= rot(uTime * 0.16);
+
+    // Small faceted crystal.
+    float pulse = 1.0 + kick * 0.10;
+
+    float crystal = sdOctahedron(
+        q,
+        0.125 * pulse
+    );
+
+    // Three thin, open mechanical struts.
+    float frameRotation =
+        uTime * 0.22 +
+        snare * 0.12;
+
+    vec3 a = q;
+    a.xy *= rot(frameRotation);
+
+    vec3 b = q;
+    b.xz *= rot(frameRotation + 1.047);
+
+    vec3 c = q;
+    c.yz *= rot(frameRotation - 1.047);
+
+    float strutA = sdBox(
+        a,
+        vec3(0.25, 0.009, 0.009)
+    );
+
+    float strutB = sdBox(
+        b,
+        vec3(0.25, 0.009, 0.009)
+    );
+
+    float strutC = sdBox(
+        c,
+        vec3(0.25, 0.009, 0.009)
+    );
+
+    float frame = min(
+        strutA,
+        min(strutB, strutC)
+    );
+
+    return min(crystal, frame);
+}
+
+// --------------------------------------------------
+// COMPLETE SCENE
+// --------------------------------------------------
+
+float mapScene(vec3 p) {
+    // Repeated tunnel sections.
+    float cellZ =
+        mod(p.z + PERIOD * 0.5, PERIOD) - PERIOD * 0.5;
+
+    // Slow spatial breathing.
+    float breathing =
+        1.0 +
+        sin(uTime * 0.55 + p.z * 0.45) * 0.012 +
+        uBass * 0.025 +
+        kickDrive() * 0.025;
+
+    vec2 xy = p.xy / breathing;
+
+    // Octagonal tunnel wall.
+    float wall =
+        abs(sdOctagon(xy, 2.0)) - 0.095;
+
+    // Independent mechanical structures.
+    float panels = wallPanels(xy, cellZ);
+    float ring = structuralRing(xy, cellZ);
+    float ribs = longitudinalRibs(xy, cellZ);
+
+    // Kinetic iris.
+    float irisZ =
+        cellZ - 0.65 +
+        sin(uTime * 0.45 + p.z * 0.2) * 0.035;
+
+    float iris = irisPanels(xy, irisZ);
+
+    // Compact central reactor.
+    float reactor = centralReactor(xy, cellZ);
+
+    float d = min(wall, panels);
+    d = min(d, ring);
+    d = min(d, ribs);
+    d = min(d, iris);
+    d = min(d, reactor);
+
+    // Fractal surface relief.
+    float surfaceDetail = wallFractal(
+        vec3(xy, cellZ)
+    );
+
+    float detailMask =
+        1.0 - smoothstep(0.0, 0.12, abs(wall));
+
+    float relief =
+        (0.5 - clamp(surfaceDetail, 0.0, 1.0)) * 0.025;
+
+    float detailedWall =
+        wall + relief * detailMask;
+
+    d = min(d, detailedWall);
+
+    return d * breathing;
+}
+
+// --------------------------------------------------
+// NORMAL AND EDGE DETECTION
+// --------------------------------------------------
+
+void getNormalEdge(
+    vec3 p,
+    out vec3 n,
+    out float edge
+) {
+    float e = 0.0025;
+
+    float d = mapScene(p);
+
+    vec3 ex = vec3(e, 0.0, 0.0);
+    vec3 ey = vec3(0.0, e, 0.0);
+    vec3 ez = vec3(0.0, 0.0, e);
+
+    float x1 = mapScene(p - ex);
+    float x2 = mapScene(p + ex);
+    float y1 = mapScene(p - ey);
+    float y2 = mapScene(p + ey);
+    float z1 = mapScene(p - ez);
+    float z2 = mapScene(p + ez);
+
+    n = normalize(vec3(
+        x1 - x2,
+        y1 - y2,
+        z1 - z2
+    ));
+
+    edge =
+        abs(d - 0.5 * (x1 + x2)) +
+        abs(d - 0.5 * (y1 + y2)) +
+        abs(d - 0.5 * (z1 + z2));
+
+    edge = clamp(edge * 35.0, 0.0, 1.0);
+}
+
+// --------------------------------------------------
+// RAYMARCH
+// --------------------------------------------------
+
+float raymarch(
+    vec3 ro,
+    vec3 rd,
+    out vec3 hit
+) {
+    float t = 0.0;
+
+    for(int i = 0; i < MAX_STEPS; i++) {
+        vec3 p = ro + rd * t;
+        float d = mapScene(p);
+
+        if(d < SURF_DIST) {
+            hit = p;
+            return t;
+        }
+
+        t += max(d * 0.65, 0.0005);
+
+        if(t > MAX_DIST) break;
+    }
+
+    hit = vec3(0.0);
+    return -1.0;
+}
+
+// --------------------------------------------------
+// MATERIAL
+// VIBRANT INSTRUMENT PALETTE
+// --------------------------------------------------
+
+vec3 materialColor(
+    vec3 p,
+    vec3 n,
+    float edge,
+    float depth
+) {
+    vec3 cyan = vec3(0.0, 0.95, 0.90);
+    vec3 blue = vec3(0.08, 0.22, 1.0);
+    vec3 orange = vec3(1.0, 0.19, 0.025);
+    vec3 magenta = vec3(1.0, 0.015, 0.55);
+    vec3 violet = vec3(0.48, 0.06, 1.0);
+
+    float kick = kickDrive();
+    float snare = snareDrive();
+    float voice = voiceDrive();
+    float hat = hatDrive();
+
+    // Rich spatial color variation.
+    float pattern =
+        0.5 + 0.5 * sin(
+            p.z * 2.7 +
+            p.x * 2.2 +
+            sin(p.y * 2.0)
+        );
+
+    vec3 col = mix(
+        blue,
+        cyan,
+        smoothstep(0.15, 0.85, pattern)
+    );
+
+    col = mix(
+        col,
+        violet,
+        0.5 + 0.5 * sin(p.z * 1.7 + p.y * 2.0)
+        * 0.28
+    );
+
+    // Instrument-specific color accents.
+    col = mix(col, orange, kick * 0.42);
+    col = mix(col, magenta, snare * 0.38);
+    col = mix(col, violet, voice * 0.32);
+    col = mix(col, cyan, hat * 0.30);
+
+    // Directional lighting.
+    vec3 lightDir = normalize(
+        vec3(-0.5, 0.7, 1.0)
+    );
+
+    float diffuse = max(dot(n, lightDir), 0.0);
+
+    float rim = pow(
+        1.0 - max(
+            dot(n, vec3(0.0, 0.0, 1.0)),
+            0.0
+        ),
+        2.0
+    );
+
+    col *= 0.38 + diffuse * 0.75 + rim * 0.55;
+
+    // Dark illustrated outlines.
+    col *= 1.0 - edge * 0.72;
+
+    // Bright instrument peaks.
+    col += orange * uKickPeak * 0.30;
+    col += magenta * uSnarePeak * 0.30;
+    col += violet * uVoicePeak * 0.24;
+    col += cyan * uHiHatPeak * 0.24;
+
+    // Depth fog.
+    col *= exp(-depth * 0.045);
+
+    return col;
+}
+
+// --------------------------------------------------
+// MAIN
+// --------------------------------------------------
+
+void main() {
+    vec2 uv = vUv - 0.5;
+
+    uv.x *= uResolution.x / uResolution.y;
+
+    // Camera looking into the tunnel.
+    vec3 ro = vec3(0.0, 0.0, 4.0);
+
+    // Continuous forward travel.
+    ro.z -= uTime * 0.65;
+
+    // Slight camera movement.
+    ro.x += sin(uTime * 0.2) * 0.035;
+    ro.y += cos(uTime * 0.17) * 0.035;
+
+    vec3 rd = normalize(vec3(
+        uv,
+        -1.65
+    ));
+
+    vec3 hit;
+
+    float t = raymarch(ro, rd, hit);
+
+    vec3 color = vec3(0.004, 0.007, 0.018);
+
+    if(t > 0.0) {
+        vec3 n;
+        float edge;
+
+        getNormalEdge(hit, n, edge);
+
+        color = materialColor(
+            hit,
+            n,
+            edge,
+            t
+        );
+    }
+
+    // Subtle atmospheric illumination.
+    float glow =
+        exp(-length(uv) * 2.0);
+
+    color += vec3(0.012, 0.025, 0.055) * glow;
+
+    // Vignette.
+    float vignette =
+        1.0 - smoothstep(
+            0.35,
+            0.9,
+            length(uv)
+        );
+
+    color *= vignette;
+
+    color = pow(
+        max(color, 0.0),
+        vec3(0.90)
+    );
 
     gl_FragColor = vec4(color, 1.0);
 }

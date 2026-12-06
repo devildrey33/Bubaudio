@@ -118,17 +118,25 @@ Implementado:
 
 
 
+
 En desarrollo (TODO) : 
+###PRIORIDAD ALTA Pero mucho cuidado
+- [ ] Adaptar licencia para usar shaders de shadertoy y hacerlos reactivos
+  - [ ] Añadir campos al panel de los shaders : autor, url, licencia
 - [ ] Actualizaciones automáticas (OJO que necesitare clave privada y que no se añada al repo)
-- [ ] Visualizador de escenas complejas Threejs (ahora mismo es un three.js con un plano2D simple)
+
+
+###PRIORIDAD ALTA pero necesito entrenamiento
+- [ ] Visualizador de escenas complejas Threejs (Hasta que no termine el cursillo de TLS de Bruno simon mejor ni pensar en esto)
 - [ ]  - Utilizar nueva API de THREE.js
 - [ ]  - TSL (SUPER IMPORTANTE PARA ESCENAS MAS DETALLADAS)
 - [ ]  - Opciones de depuración para cada shader (he pensado en un lector de fragments que sustituya las macros por uniforms si está en modo debug)
 - [ ]  - Decidir fftSize, o añadir una opcion para modificar el fftSize 
 
-
+###PRIORIDAD BAJA
 - [ ] Metadatos ID3
 - [ ] Carátulas
+  - [ ] buscar caratulas en internet, hace tiempo habia algun servicio online gratis pero ni me acuerdo.
 - [ ] Shader de hipnosapo con publicidad subliminal 3d que me ayudara a dominar el mundo. JAQUE MATE CABRONES
 
 
