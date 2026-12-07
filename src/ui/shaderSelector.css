@@ -165,3 +165,22 @@
     background: var(--shader-accent);
     transition: width 100ms linear;
 }
+
+.shader-credits {
+    font-size: 11px;
+    line-height: 1.4;
+    color: #a9b6c6;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.shader-credits a {
+    color: var(--shader-accent);
+    text-decoration: none;
+}
+
+.shader-credits a:hover {
+    text-decoration: underline;
+}
+

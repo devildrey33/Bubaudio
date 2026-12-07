@@ -1051,6 +1051,14 @@ export default class LibraryPanel {
                     label: "Eliminar lista",
                     icon: "🗑",
                     action: () => this.#removePlaylist(playlist)
+                },
+                {
+                    type: "separator"
+                },
+                {
+                    label: "Actualizar",
+                    icon: "↻",
+                    action: async () => this.#updateLibrary()
                 }
             ];
         }
@@ -1084,8 +1092,26 @@ export default class LibraryPanel {
                 label: "Mostrar carpeta",
                 icon: "📂",
                 action: () => this.#showFolder(libraryItem.path)
+            },
+            {
+                type: "separator"
+            },
+            {
+                label: "Actualizar",
+                icon: "↻",
+                action: async () => this.#updateLibrary()
             }
         ];
+    }
+
+    /**
+     * Re-escanea la biblioteca completa y refresca el panel. La biblioteca
+     * restaura los favoritos por ruta al igual que en scan(); el panel se
+     * redesenha al terminar.
+     */
+    async #updateLibrary() {
+        await this.#library.scan(this.#library.musicPaths);
+        this.render();
     }
 
     /**

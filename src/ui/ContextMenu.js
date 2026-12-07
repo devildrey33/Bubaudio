@@ -183,6 +183,13 @@ export default class ContextMenu {
 
     #createItem(item) {
 
+        if (item && item.type === "separator") {
+            const separator = document.createElement("div");
+            separator.className = "context-menu-separator";
+            separator.setAttribute("role", "separator");
+            return separator;
+        }
+
         if (
             !item ||
             typeof item.label !== "string" ||

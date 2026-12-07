@@ -17,6 +17,7 @@ export default class OptionsPanel {
 
     #settings;
     #onMusicPathsChanged;
+    #onRescanPath;
     #overlay;
     #startupMode;
     #theme;
@@ -29,9 +30,10 @@ export default class OptionsPanel {
     #openPromise = null;
     #saving = false;
 
-    constructor(settings, onMusicPathsChanged) {
+    constructor(settings, onMusicPathsChanged, onRescanPath = null) {
         this.#settings = settings;
         this.#onMusicPathsChanged = onMusicPathsChanged;
+        this.#onRescanPath = onRescanPath;
         this.#overlay = document.getElementById("options-overlay");
         this.#startupMode = document.getElementById("startup-mode");
         this.#theme = document.getElementById("ui-theme");
@@ -52,7 +54,8 @@ export default class OptionsPanel {
 
         this.#musicPathsPanel = new MusicPathsSetupPanel(
             settings,
-            () => this.#updateSaveButton()
+            () => this.#updateSaveButton(),
+            onRescanPath
         );
         this.#closeButton.addEventListener(
             "click",

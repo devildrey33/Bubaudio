@@ -211,6 +211,12 @@ export default class Application {
                 // refresca la vista cuando termina el escaneo.
                 await this.library.scan(this.settings.musicPaths);
                 this.panelLibrary?.render();
+            },
+            async (path) => {
+                // Re-escanea solo la raíz indicada para detectar canciones nuevas.
+                const result = await this.library.rescanRoot(path);
+                this.panelLibrary?.render();
+                return result;
             }
         );
 

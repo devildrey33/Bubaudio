@@ -37,6 +37,9 @@ export default class ShaderSelectorPanel {
     #shaderProgress;
     #shaderProgressFill;
 
+    // Créditos y atribución del shader activo.
+    #shaderCredits;
+
     // Tiempo de inicio de la fase actual del carrusel.
     #carouselStartTime = null;
 
@@ -78,6 +81,7 @@ export default class ShaderSelectorPanel {
         this.#carouselCheckbox = document.getElementById("shader-carousel-checkbox");
         this.#shaderProgress = document.getElementById("shader-progress");
         this.#shaderProgressFill = document.getElementById("shader-progress-fill");
+        this.#shaderCredits = document.getElementById("shader-credits");
     }
 
 
@@ -112,6 +116,41 @@ export default class ShaderSelectorPanel {
 
         this.#shaderSelect.value =
             this.#renderer.shaderIndex;
+
+        this.#updateCredits();
+    }
+
+
+    /**
+     * Muestra los créditos y la atribución del shader activo.
+     */
+    #updateCredits() {
+
+        const shader = shaders.shaders[this.#renderer.shaderIndex];
+
+        if (!shader) {
+            this.#shaderCredits.textContent = "";
+            return;
+        }
+
+        const meta = shader.metadata;
+
+        if (!meta) {
+            this.#shaderCredits.textContent = "";
+            return;
+        }
+
+        if (meta.category === "third-party") {
+            const src = meta.source ?? {};
+            const link = src.url
+                ? `<a href="${src.url}" target="_blank" rel="noopener">${src.url}</a>`
+                : "fuente desconocida";
+            this.#shaderCredits.innerHTML =
+                `Original: ${src.originalAuthor ?? "autor desconocido"} · ${meta.license?.spdx ?? "licencia desconocida"} · Adaptado por Bubaudio · ${link}`;
+            return;
+        }
+
+        this.#shaderCredits.textContent = "Código propio · MPL-2.0";
     }
 
 
@@ -129,6 +168,8 @@ export default class ShaderSelectorPanel {
         this.#settings.shaderIndex = index;
 
         this.#settings.save();
+
+        this.#updateCredits();
 
         this.#resetCarouselTimer();
     }
@@ -149,6 +190,8 @@ export default class ShaderSelectorPanel {
 
         this.#settings.save();
 
+        this.#updateCredits();
+
         this.#resetCarouselTimer();
     }
 
@@ -167,6 +210,8 @@ export default class ShaderSelectorPanel {
             this.#renderer.shaderIndex;
 
         this.#settings.save();
+
+        this.#updateCredits();
 
         this.#resetCarouselTimer();
     }
@@ -213,6 +258,8 @@ export default class ShaderSelectorPanel {
                 this.#renderer.shaderIndex;
 
             this.#settings.save();
+
+            this.#updateCredits();
 
             this.#startCarousel();
         }, ShaderSelectorPanel.CAROUSEL_INTERVAL);

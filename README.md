@@ -211,3 +211,10 @@ Sustituye `0.5.1` por la nueva versión semántica. El comando actualiza los man
 Este proyecto está distribuido bajo los términos de la Mozilla Public License 2.0 (MPL-2.0).
 
 Consulta el archivo LICENSE para más información.
+
+### Shaders
+
+- Shaders propios: `src/shaders/core/`, MPL-2.0.
+- Shaders de terceros (p. ej. ShaderToy): `src/shaders/third-party/`, con su licencia original (p. ej. CC BY-NC-SA 4.0), atribución y registro en `src/shaders/metadata/third-party/`.
+- `THIRD_PARTY_LICENSES.md` y `docs/legal/SHADER_ATTRIBUTION.md` se generan automáticamente con `npm run generate:licenses`; no deben editarse a mano.
+- Bubaudio no es comercial. Los shaders CC BY-NC-SA solo pueden reutilizarse en uso no comercial.

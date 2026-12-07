@@ -273,6 +273,10 @@ html[data-theme="light"] .context-submenu {
     box-shadow: 0 8px 24px rgba(37, 53, 72, 0.2);
 }
 
+html[data-theme="light"] .context-menu-separator {
+    background: var(--light-border);
+}
+
 html[data-theme="light"] .context-menu-button:hover,
 html[data-theme="light"] .context-menu-button:focus-visible {
     background: var(--light-hover);
@@ -335,7 +339,8 @@ html[data-theme="light"] #options-close,
 html[data-theme="light"] #startup-mode,
 html[data-theme="light"] #ui-theme,
 html[data-theme="light"] .music-path-item,
-html[data-theme="light"] .music-path-remove {
+html[data-theme="light"] .music-path-remove,
+html[data-theme="light"] .music-path-rescan {
     color: var(--light-text);
     border-color: var(--light-border);
     background: var(--light-surface-raised);
@@ -352,6 +357,7 @@ html[data-theme="light"] .music-path-item > span {
 }
 
 html[data-theme="light"] .music-path-remove:hover,
+html[data-theme="light"] .music-path-rescan:hover,
 html[data-theme="light"] #options-close:hover:not(:disabled) {
     background: var(--light-accent-soft);
 }

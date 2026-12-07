@@ -1,0 +1,16 @@
+{
+  "id": "livingorb3",
+  "name": "livingorb3",
+  "category": "core",
+  "file": "core/livingorb3.frag",
+  "language": "GLSL",
+  "status": "GLSL",
+  "license": {
+    "spdx": "MPL-2.0",
+    "url": "https://www.mozilla.org/MPL/2.0/",
+    "source": "project-core"
+  },
+  "adaptedBy": "Bubaudio",
+  "attributionRequired": false,
+  "commercialUse": true
+}

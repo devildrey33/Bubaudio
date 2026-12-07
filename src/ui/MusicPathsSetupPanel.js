@@ -5,11 +5,14 @@ export default class MusicPathsSetupPanel {
     #status;
     #addButton;
     #onChanged;
+    #onRescan;
     #disabled = false;
+    #scanning = false;
 
-    constructor(settings, onChanged = () => {}) {
+    constructor(settings, onChanged = () => {}, onRescan = null) {
         this.#settings = settings;
         this.#onChanged = onChanged;
+        this.#onRescan = onRescan;
         this.#pathList = document.getElementById("music-path-list");
         this.#status = document.getElementById("music-path-setup-status");
         this.#addButton = document.getElementById("music-path-add");
@@ -51,9 +54,23 @@ export default class MusicPathsSetupPanel {
                     this.#onChanged();
                 }
             });
-            removeButton.disabled = this.#disabled;
+            removeButton.disabled = this.#disabled || this.#scanning;
 
-            item.append(label, removeButton);
+            const rescanButton = document.createElement("button");
+            rescanButton.type = "button";
+            rescanButton.className = "music-path-rescan";
+            rescanButton.textContent = "↻";
+            rescanButton.setAttribute(
+                "aria-label",
+                `Reescanear ${path}`
+            );
+            rescanButton.title = "Reescanear esta carpeta";
+            rescanButton.addEventListener("click", () => {
+                this.#onRescanPath(path);
+            });
+            rescanButton.disabled = this.#disabled || this.#scanning;
+
+            item.append(label, rescanButton, removeButton);
             this.#pathList.appendChild(item);
         }
 
@@ -66,10 +83,37 @@ export default class MusicPathsSetupPanel {
 
     setDisabled(disabled) {
         this.#disabled = Boolean(disabled);
-        this.#addButton.disabled = this.#disabled;
+        const effective = this.#disabled || this.#scanning;
+        this.#addButton.disabled = effective;
 
         for (const button of this.#pathList.querySelectorAll("button")) {
-            button.disabled = this.#disabled;
+            button.disabled = effective;
+        }
+    }
+
+    async #onRescanPath(path) {
+        if (this.#scanning || !this.#onRescan) {
+            return;
+        }
+
+        this.#scanning = true;
+        this.setDisabled(this.#disabled);
+        this.#status.textContent = `Reescaneando ${path}...`;
+
+        try {
+            const result = await this.#onRescan(path);
+            this.#scanning = false;
+            this.render(
+                `${path}: ${result?.found ?? 0} canciones en la raíz.`
+            );
+            this.#onChanged();
+        }
+        catch (error) {
+            console.error("No se pudo reescanear la raíz", error);
+            this.#scanning = false;
+            this.render(
+                `No se pudo reescanear ${path}: ${String(error)}`
+            );
         }
     }
 

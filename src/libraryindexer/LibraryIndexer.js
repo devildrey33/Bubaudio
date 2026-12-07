@@ -219,6 +219,76 @@ export default class LibraryIndexer extends EventTarget {
     }
 
     /**
+     * Re-escanea una sola raíz de la biblioteca: elimina los artistas, álbumes
+     * y pistas que cuelgan de esa raíz (conservando los favoritos por ruta) y
+     * vuelve a recorrerla, dejando intactas las demás raíces.
+     *
+     * @param {string} rootPath Raíz a re-escanear.
+     * @returns {Promise<{found: number}>} Pistas encontradas en la raíz.
+     * @throws {Error} Si la raíz está vacía o falla el acceso/escritura.
+     */
+    async rescanRoot(rootPath) {
+        const root = String(rootPath ?? "").trim();
+        if (!root) {
+            throw new Error("LibraryIndexer: la raíz de escaneo está vacía");
+        }
+
+        const normalizedRoot = normalizeTrackPath(root);
+        const prefix = `${normalizedRoot}\\`;
+        const isUnderRoot = path => {
+            const normalized = normalizeTrackPath(path);
+            return normalized === normalizedRoot || normalized.startsWith(prefix);
+        };
+
+        // Los favoritos se conservan por ruta, igual que en scan().
+        const favoritesByPath = new Map(
+            this.#tracks
+                .filter(track => track.favorite === true)
+                .map(track => [normalizeTrackPath(track.path), true])
+        );
+
+        this.#tracks = this.#tracks.filter(track => !isUnderRoot(track.path));
+        this.#albums = this.#albums.filter(album => !isUnderRoot(album.path));
+        this.#artists = this.#artists.filter(artist => !isUnderRoot(artist.path));
+
+        this.dispatchEvent(new CustomEvent("scanstart", {
+            detail: { musicPaths: [root] }
+        }));
+
+        try {
+            await this.#scanArtists(root);
+
+            for (const track of this.#tracks) {
+                track.favorite = favoritesByPath.get(
+                    normalizeTrackPath(track.path)
+                ) ?? false;
+            }
+
+            await this.save();
+
+            const found = this.#tracks.filter(track =>
+                isUnderRoot(track.path)
+            ).length;
+
+            this.dispatchEvent(new CustomEvent("scancomplete", {
+                detail: {
+                    artistCount: this.artistCount,
+                    albumCount: this.albumCount,
+                    trackCount: this.trackCount
+                }
+            }));
+
+            return { found };
+        }
+        catch (error) {
+            this.dispatchEvent(new CustomEvent("scanerror", {
+                detail: { error }
+            }));
+            throw error;
+        }
+    }
+
+    /**
      * Vacía artistas, álbumes y pistas en memoria. No modifica las raíces
      * configuradas y no escribe el cambio en disco.
      */

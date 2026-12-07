@@ -1,45 +1,57 @@
-import fullscreen    from "./fullscreen.vert?raw";
+import fullscreen from "./core/fullscreen.vert?raw";
 
-import plasma        from "./plasma.frag?raw";
-import tunnel        from "./tunnel.frag?raw";
-import tunnel2       from "./tunnel2.frag?raw";
-import barras        from "./barras.frag?raw";
-//import espectrograma from "./espectrograma.frag?raw";
-import dualoscy      from "./dualoscy.frag?raw";
-import liquidorb     from "./liquidorb.frag?raw";
-import barras3d      from "./barras3d.frag?raw";
-//import livingorb     from "./livingorb.frag?raw";
-import livingorb2    from "./livingorb2.frag?raw";
-import livingorb3    from "./livingorb3.frag?raw";
-import dualwaveform  from "./dualwaveform.frag?raw";
-import digitalocean  from "./digitalocean.frag?raw";
-//import krustyrobots  from "./krustyrobots.frag?raw";
-//import freshquagga   from "./freshquagga.frag?raw";
-import neuralsynapse   from "./neuralsynapse.frag?raw";
-import tfractal       from "./tfractal.frag?raw";
-//import ivancyberpunk   from "./ivancyberpunk.frag?raw";
+import plasma from "./core/plasma.frag?raw";
+import tunnel from "./core/tunnel.frag?raw";
+import barras from "./core/barras.frag?raw";
+import dualoscy from "./core/dualoscy.frag?raw";
+import liquidorb from "./core/liquidorb.frag?raw";
+import barras3d from "./core/barras3d.frag?raw";
+import livingorb2 from "./core/livingorb2.frag?raw";
+import livingorb3 from "./core/livingorb3.frag?raw";
+import dualwaveform from "./core/dualwaveform.frag?raw";
+import digitalocean from "./core/digitalocean.frag?raw";
+import neuralsynapse from "./core/neuralsynapse.frag?raw";
+import blackhole from "./third-party/blackhole.frag?raw";
+//import livingorb from "./core/livingorb.frag?raw";
+//import espectrograma from "./core/espectrograma.frag?raw";
 
+import { shaderMetadata } from "./credits.js";
 
+function shader(id, name, fragment) {
+    return {
+        id,
+        name,
+        fragment,
+        category: "core",
+        metadata: shaderMetadata[id] ?? null
+    };
+}
+
+function thirdPartyShader(id, name, fragment) {
+    return {
+        id,
+        name,
+        fragment,
+        category: "third-party",
+        metadata: shaderMetadata[id] ?? null
+    };
+}
 
 const shaders = [
-    { name : "Plasma",       fragment : plasma       },
-    { name : "Tunnel",       fragment : tunnel       },
-    { name : "Tunnel2",      fragment : tunnel2      },
-    { name : "Barras3d",     fragment : barras3d     },
-    { name : "Barras",       fragment : barras       },
-//    { name : "Living Orb",   fragment : livingorb    },
-    { name : "Living Orb 2", fragment : livingorb2   },
-    { name : "Living Orb 3", fragment : livingorb3   },
-//    { name : "Espectrograma",       fragment : espectrograma       },
-    { name : "Dual Oscy",    fragment : dualoscy     },
-    { name : "Liquid Orb",   fragment : liquidorb    },
-    { name : "Dual Wave",    fragment : dualwaveform },
-    { name : "DigitalOcean", fragment : digitalocean },
-//    { name : "krustyrobots", fragment : krustyrobots },
-//    { name : "freshquagga",  fragment : freshquagga  },
-    { name : "neuralsynapse",  fragment : neuralsynapse  },
-    { name : "Kali Fractal Cartoon", fragment : tfractal },
-//    { name : "ivancyberpunk",  fragment : ivancyberpunk  },
+    shader("plasma", "Plasma", plasma),
+    shader("tunnel", "Tunnel", tunnel),
+    shader("barras3d", "Barras3d", barras3d),
+    shader("barras", "Barras", barras),
+    //    { name : "Living Orb",   fragment : livingorb    },
+    shader("livingorb2", "Living Orb 2", livingorb2),
+    shader("livingorb3", "Living Orb 3", livingorb3),
+    //    { name : "Espectrograma", fragment : espectrograma },
+    shader("dualoscy", "Dual Oscy", dualoscy),
+    shader("liquidorb", "Liquid Orb", liquidorb),
+    shader("dualwaveform", "Dual Wave", dualwaveform),
+    shader("digitalocean", "DigitalOcean", digitalocean),
+    shader("neuralsynapse", "neuralsynapse", neuralsynapse),
+    thirdPartyShader("blackhole", "Black Hole", blackhole),
 ];
 
 export default {
