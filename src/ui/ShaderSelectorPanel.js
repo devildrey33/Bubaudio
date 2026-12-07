@@ -6,8 +6,8 @@ export default class ShaderSelectorPanel {
     // CONSTANTES
     //--------------------------------------------------------------------------
 
-    // Tiempo entre cambios de shader en el carrusel automático (ms).
-    static CAROUSEL_INTERVAL = 20000;
+    // Tiempo máximo por fase del carrusel (ms) cuando la configuración no es válida.
+    static DEFAULT_CAROUSEL_INTERVAL_MS = 20000;
 
     //--------------------------------------------------------------------------
     // REFERENCIAS PRINCIPALES
@@ -29,6 +29,9 @@ export default class ShaderSelectorPanel {
 
     // Checkbox del carrusel automático.
     #carouselCheckbox;
+
+    // Entrada de segundos entre cambios del carrusel.
+    #carouselSeconds;
 
     // Temporizador del carrusel.
     #carouselTimer = null;
@@ -63,6 +66,7 @@ export default class ShaderSelectorPanel {
         this.#populateShaders();
 
         this.#carouselCheckbox.checked = this.#settings.carouselEnabled;
+        this.#carouselSeconds.value = this.#settings.carouselIntervalSeconds;
 
         if (this.#carouselCheckbox.checked) {
             this.#startCarousel();
@@ -79,6 +83,7 @@ export default class ShaderSelectorPanel {
         this.#btnShaderNext = document.getElementById("btn-shader-next");
         this.#shaderSelect = document.getElementById("shader-select");
         this.#carouselCheckbox = document.getElementById("shader-carousel-checkbox");
+        this.#carouselSeconds = document.getElementById("shader-carousel-seconds");
         this.#shaderProgress = document.getElementById("shader-progress");
         this.#shaderProgressFill = document.getElementById("shader-progress-fill");
         this.#shaderCredits = document.getElementById("shader-credits");
@@ -94,6 +99,7 @@ export default class ShaderSelectorPanel {
         this.#btnShaderNext.addEventListener("click", () => this.#onNextShader());
         this.#shaderSelect.addEventListener("change", () => this.#onShaderChanged());
         this.#carouselCheckbox.addEventListener("change", () => this.#onCarouselToggle());
+        this.#carouselSeconds.addEventListener("change", () => this.#onCarouselSecondsChange());
     }
 
 
@@ -146,7 +152,9 @@ export default class ShaderSelectorPanel {
                 ? `<a href="${src.url}" target="_blank" rel="noopener">${src.url}</a>`
                 : "fuente desconocida";
             this.#shaderCredits.innerHTML =
-                `Original: ${src.originalAuthor ?? "autor desconocido"} · ${meta.license?.spdx ?? "licencia desconocida"} · Adaptado por Bubaudio · ${link}`;
+                `<div class="credit-row"><span class="credit-label">Original</span><span class="credit-value"><strong>${src.originalAuthor ?? "autor desconocido"}</strong></span></div>` +
+                `<div class="credit-row"><span class="credit-label">Licencia</span><span class="credit-value">${meta.license?.spdx ?? "licencia desconocida"} · Adaptado por Bubaudio</span></div>` +
+                `<div class="credit-row"><span class="credit-label">Fuente</span><span class="credit-value">${link}</span></div>`;
             return;
         }
 
@@ -218,6 +226,39 @@ export default class ShaderSelectorPanel {
 
 
     /**
+     * Devuelve el intervalo del carrusel en ms, según la configuración.
+     */
+    #carouselIntervalMs() {
+
+        const seconds = Number(this.#settings.carouselIntervalSeconds);
+
+        return Number.isFinite(seconds) && seconds > 0
+            ? seconds * 1000
+            : ShaderSelectorPanel.DEFAULT_CAROUSEL_INTERVAL_MS;
+    }
+
+
+    /**
+     * Maneja el cambio del valor de segundos del carrusel.
+     */
+    #onCarouselSecondsChange() {
+
+        const seconds = parseInt(this.#carouselSeconds.value, 10);
+
+        this.#settings.carouselIntervalSeconds = Number.isFinite(seconds)
+            ? seconds
+            : 20;
+
+        this.#carouselSeconds.value =
+            this.#settings.carouselIntervalSeconds;
+
+        if (this.#carouselCheckbox.checked) {
+            this.#startCarousel();
+        }
+    }
+
+
+    /**
      * Activa o desactiva el carrusel automático.
      */
     #onCarouselToggle() {
@@ -234,7 +275,7 @@ export default class ShaderSelectorPanel {
 
 
     /**
-     * Inicia el temporizador del carrusel (20 s).
+     * Inicia el temporizador del carrusel (segundos según la configuración).
      */
     #startCarousel() {
 
@@ -262,7 +303,7 @@ export default class ShaderSelectorPanel {
             this.#updateCredits();
 
             this.#startCarousel();
-        }, ShaderSelectorPanel.CAROUSEL_INTERVAL);
+        }, this.#carouselIntervalMs());
 
         this.#carouselProgressInterval = setInterval(() => {
             this.#updateCarouselProgress();
@@ -280,10 +321,10 @@ export default class ShaderSelectorPanel {
         }
 
         const elapsed = Date.now() - this.#carouselStartTime;
-        const remaining = Math.max(0, ShaderSelectorPanel.CAROUSEL_INTERVAL - elapsed);
+        const remaining = Math.max(0, this.#carouselIntervalMs() - elapsed);
 
         this.#shaderProgressFill.style.width =
-            (remaining / ShaderSelectorPanel.CAROUSEL_INTERVAL) * 100 + "%";
+            (remaining / this.#carouselIntervalMs()) * 100 + "%";
     }
 
 
@@ -310,7 +351,7 @@ export default class ShaderSelectorPanel {
 
     /**
      * Reinicia el temporizador del carrusel si el carrusel está activo.
-     * Se llama tras cada cambio manual para dar 20 s desde el último cambio.
+     * Se llama tras cada cambio manual para dar varios segundos desde el último cambio.
      */
     #resetCarouselTimer() {
 

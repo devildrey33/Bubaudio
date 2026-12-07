@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 
 uniform float uKickPeak;
 uniform float uSnarePeak;
+uniform float uVoicePeak;
 
 uniform float uBass;
 uniform float uMid;
@@ -24,6 +25,7 @@ uniform float uTreble;
 
 uniform sampler2D uFFTHistory;
 uniform float uFFTHistoryOffset;
+uniform sampler2D uWaveform;
 
 // ============================================================================
 // QUALITY
@@ -35,31 +37,34 @@ uniform float uFFTHistoryOffset;
 #define _Size 0.3
 
 // ============================================================================
-// CAMERA
+// CAMERA - FIGURE EIGHT THROUGH BLACK HOLE
 // ============================================================================
 
-#define CAMERA_ORBIT_SPEED 0.10
-#define CAMERA_ORBIT_OFFSET 0.0
+#define CAMERA_EIGHT_SPEED 0.18
+#define CAMERA_EIGHT_RADIUS 8.0
+#define CAMERA_EIGHT_VERTICAL_SCALE 0.50
 
-#define CAMERA_ORBIT_MIN 0.25
-#define CAMERA_ORBIT_MAX 0.70
+#define CAMERA_DISTANCE 15.0
+#define CAMERA_HEIGHT 0.0
 
-#define CAMERA_ORBIT_RADIUS 15.0
-#define CAMERA_DISTANCE_BREATH 1.08
+// ============================================================================
+// DYNAMIC SCENE TILT - Z AXIS
+// ============================================================================
 
-// Rotación vertical (eje X).
-#define CAMERA_ELEVATION_MIN -1.13
-#define CAMERA_ELEVATION_MAX .86
-#define CAMERA_ELEVATION_SPEED .03
+#define SCENE_TILT_Z_AMPLITUDE 0.244533
+#define SCENE_TILT_Z_SPEED 0.18
 
-#define CAMERA_BOB_SPEED 0.23
-#define CAMERA_BOB_HEIGHT 0.035
+// ============================================================================
+// GRAVITATIONAL OSCILLOSCOPE
+// ============================================================================
 
-// Camera roll (Z axis).
-#define CAMERA_ROLL_SPEED 0.17
-#define CAMERA_ROLL_AMPLITUDE 0.055
-#define CAMERA_ROLL_SECONDARY 0.018
-#define CAMERA_ROLL_SECONDARY_SPEED 0.31
+#define OSCILLOSCOPE_RADIUS 5.8
+#define OSCILLOSCOPE_AMPLITUDE 1.42
+#define OSCILLOSCOPE_WIDTH 0.12
+#define OSCILLOSCOPE_GLOW 0.65
+#define OSCILLOSCOPE_BRIGHTNESS 1.5
+#define OSCILLOSCOPE_COLOR_MIX 0.28
+
 // ============================================================================
 // KICK - GRAVITATIONAL WAVES
 // ============================================================================
@@ -99,7 +104,20 @@ uniform float uFFTHistoryOffset;
 #define SNARE_SHOCK_WIDTH 0.45
 #define SNARE_LENS_STRENGTH 0.30
 
+// ============================================================================
+// VOICE - BLACK HOLE INTERNAL FLASHES
+// ============================================================================
+
+#define VOICE_FLASH_STRENGTH 2.8
+#define VOICE_FLASH_RADIUS 0.24
+#define VOICE_FLASH_COUNT 5.0
+#define VOICE_FLASH_SPEED 3.5
+#define VOICE_FLASH_GLOW 0.75
+#define VOICE_FLASH_CORE 1.8
+
+// ============================================================================
 // DYNAMIC DISK COLORS
+// ============================================================================
 
 #define DISK_COLOR_SPEED 0.12
 #define DISK_COLOR_BASS_SPEED 0.08
@@ -134,6 +152,96 @@ float value(vec2 p, float f)
     float t = mix(tl,tr,fr.x);
 
     return mix(b,t,fr.y);
+}
+
+// ============================================================================
+// VOICE FLASHES - INTERNAL ENERGY BURSTS
+// ============================================================================
+
+float voiceFlashHash(float n)
+{
+    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+}
+
+vec3 blackHoleVoiceFlashes(vec3 position, float voice)
+{
+    vec3 emission = vec3(0.0);
+
+    if(voice < 0.001)
+        return emission;
+
+    float cycle = uTime * VOICE_FLASH_SPEED;
+
+    for(float i = 0.0; i < VOICE_FLASH_COUNT; i++)
+    {
+        float seed = i * 17.31;
+
+        float phase = fract(
+            cycle + voiceFlashHash(seed)
+        );
+
+        float envelope = smoothstep(0.0, 0.08, phase)
+            * (1.0 - smoothstep(0.20, 0.65, phase));
+
+        float theta = voiceFlashHash(seed + 1.0) * 6.2831853;
+        float phi = voiceFlashHash(seed + 2.0) * 2.0 - 1.0;
+
+        vec3 direction = vec3(
+            cos(theta) * sqrt(1.0 - phi * phi),
+            phi,
+            sin(theta) * sqrt(1.0 - phi * phi)
+        );
+
+        float radialVariation = voiceFlashHash(seed + 3.0);
+
+        vec3 flashPosition = direction * mix(
+            _Size * 0.12,
+            _Size * 0.85,
+            radialVariation
+        );
+
+        float distanceToFlash = length(position - flashPosition);
+
+        float flashSize = _Size * VOICE_FLASH_RADIUS;
+
+        float core = exp(
+            -distanceToFlash * distanceToFlash /
+            (flashSize * flashSize * 0.12)
+        );
+
+        float halo = exp(
+            -distanceToFlash / (flashSize * 2.5)
+        );
+
+        float expansion = 1.0 + phase * 1.8;
+
+        float radialPulse = exp(
+            -distanceToFlash * distanceToFlash /
+            (flashSize * flashSize * expansion)
+        );
+
+        float intensity = envelope * voice * (
+            core * VOICE_FLASH_CORE
+            + halo * VOICE_FLASH_GLOW
+            + radialPulse * 0.45
+        );
+
+        vec3 flashColor = mix(
+            vec3(0.12, 0.45, 1.0),
+            vec3(0.85, 0.35, 1.0),
+            voiceFlashHash(seed + 4.0)
+        );
+
+        flashColor = mix(
+            flashColor,
+            vec3(0.85, 0.95, 1.0),
+            core * 0.8
+        );
+
+        emission += flashColor * intensity;
+    }
+
+    return emission * VOICE_FLASH_STRENGTH;
 }
 
 // ============================================================================
@@ -201,19 +309,18 @@ vec4 background(vec3 ray)
     return neb;
 }
 
-
 // ============================================================================
 // DYNAMIC ACCRETION DISK PALETTE
 // ============================================================================
 
 vec3 diskPalette(float t)
 {
-    vec3 c0 = vec3(1.0, 0.20, 0.025); // Deep orange
-    vec3 c1 = vec3(1.0, 0.75, 0.12); // Golden
-    vec3 c2 = vec3(0.85, 0.95, 1.0); // White blue
-    vec3 c3 = vec3(0.05, 0.75, 1.0); // Electric cyan
-    vec3 c4 = vec3(0.55, 0.12, 1.0); // Violet
-    vec3 c5 = vec3(1.0, 0.08, 0.28); // Crimson
+    vec3 c0 = vec3(1.0, 0.20, 0.025);
+    vec3 c1 = vec3(1.0, 0.75, 0.12);
+    vec3 c2 = vec3(0.85, 0.95, 1.0);
+    vec3 c3 = vec3(0.05, 0.75, 1.0);
+    vec3 c4 = vec3(0.55, 0.12, 1.0);
+    vec3 c5 = vec3(1.0, 0.08, 0.28);
 
     t = fract(t) * 6.0;
 
@@ -229,6 +336,90 @@ vec3 diskPalette(float t)
     if(segment < 5.0) return mix(c4, c5, f);
 
     return mix(c5, c0, f);
+}
+
+// ============================================================================
+// GRAVITATIONAL OSCILLOSCOPE
+// ============================================================================
+
+float circularWaveform(vec3 position)
+{
+    float angle = atan(position.z, position.x);
+
+    float angle01 = fract(
+        angle / 6.28318530718 + 1.0
+    );
+
+    float waveX;
+
+    if(angle01 < 0.5)
+    {
+        waveX = angle01 * 2.0;
+    }
+    else
+    {
+        waveX = 2.0 - angle01 * 2.0;
+    }
+
+    float signal = texture2D(
+        uWaveform,
+        vec2(clamp(waveX, 0.0, 1.0), 0.5)
+    ).r;
+
+    return signal * 2.0 - 1.0;
+}
+
+vec3 gravitationalOscilloscope(
+    vec3 position,
+    float radius,
+    vec3 plasmaColor
+)
+{
+    float wave = circularWaveform(position);
+
+    float targetRadius =
+        _Size * OSCILLOSCOPE_RADIUS
+        + wave * _Size * OSCILLOSCOPE_AMPLITUDE;
+
+    float distanceToWave = abs(
+        radius - targetRadius
+    );
+
+    float lineWidth = _Size * OSCILLOSCOPE_WIDTH;
+
+    float core = 1.0 - smoothstep(
+        lineWidth * 0.30,
+        lineWidth,
+        distanceToWave
+    );
+
+    float halo = exp(
+        -distanceToWave / (lineWidth * 3.0)
+    );
+
+    float signalEnergy = 0.55 + abs(wave) * 0.45;
+
+    vec3 oscColor = mix(
+        vec3(0.08, 0.65, 1.0),
+        plasmaColor,
+        OSCILLOSCOPE_COLOR_MIX
+    );
+
+    vec3 coreColor = mix(
+        oscColor,
+        vec3(0.85, 0.96, 1.0),
+        0.72
+    );
+
+    vec3 emission =
+        coreColor * core * OSCILLOSCOPE_BRIGHTNESS;
+
+    emission += oscColor
+        * halo
+        * OSCILLOSCOPE_GLOW
+        * 0.65;
+
+    return emission * signalEnergy;
 }
 
 // ============================================================================
@@ -268,10 +459,6 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
         0.,1.
     );
 
-        // ------------------------------------------------------------------------
-    // DYNAMIC CHROMATIC EVOLUTION
-    // ------------------------------------------------------------------------
-
     float colorTime = uTime * (
         DISK_COLOR_SPEED
         + clamp(uBass, 0.0, 1.0) * DISK_COLOR_BASS_SPEED
@@ -288,28 +475,24 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
 
     vec3 dynamicColor = diskPalette(colorPhase);
 
-    // Original radial temperature distribution.
     vec3 insideCol = mix(
         vec3(1.0, 0.8, 0.0),
         vec3(0.5, 0.13, 0.02) * 0.2,
         disMix
     );
 
-    // Blend the original temperature with the animated palette.
     insideCol = mix(
         insideCol,
         dynamicColor,
         DISK_COLOR_SATURATION
     );
 
-    // Preserve relativistic Doppler coloration.
     insideCol *= mix(
         vec3(0.4, 0.2, 0.1),
         vec3(1.6, 2.4, 4.0),
         redShift
     );
 
-    // BASS: plasma temperature and luminosity.
     float bassHeat = 1.0
         + clamp(uBass, 0.0, 1.0) * BASS_DISK_HEAT;
 
@@ -370,8 +553,6 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
             f*2.
         );
 
-        // MID: organic plasma turbulence.
-
         float midNoise = value(
             vec2(
                 angle*1.7 + uTime*0.025,
@@ -383,8 +564,6 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
         noise += (midNoise-0.5)
             * clamp(uMid,0.0,1.0)
             * MID_TURBULENCE;
-
-        // TREBLE: finer plasma structures.
 
         float fineNoise = value(
             vec2(
@@ -425,6 +604,35 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
             vec4(1.)
         );
 
+        // GRAVITATIONAL OSCILLOSCOPE
+
+        float oscRadius = length(position.xz);
+
+        float oscMask = smoothstep(
+            _Size * 2.5,
+            _Size * 3.5,
+            oscRadius
+        );
+
+        oscMask *= 1.0 - smoothstep(
+            _Size * 6.5,
+            _Size * 8.5,
+            oscRadius
+        );
+
+        vec3 oscEmission = gravitationalOscilloscope(
+            position,
+            oscRadius,
+            dynamicColor
+        );
+
+        o.rgb += oscEmission
+            * oscMask
+            * 0.20
+            * (0.65 + intensity * 0.35);
+
+        o.rgb = clamp(o.rgb,0.,1.);
+
         lengthPos *= (1./_Size);
 
         o.rgb += redShift*(intensity+0.5)*
@@ -438,104 +646,94 @@ vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
 }
 
 // ============================================================================
-// ROTATION
-// ============================================================================
-
-void Rotate(inout vec3 vector,vec2 angle)
-{
-    vector.yz = cos(angle.y)*vector.yz
-              + sin(angle.y)*vec2(-1,1)*vector.zy;
-
-    vector.xz = cos(angle.x)*vector.xz
-              + sin(angle.x)*vec2(-1,1)*vector.zx;
-}
-
-// ============================================================================
 // MAIN
 // ============================================================================
 
 void main()
 {
-    // ------------------------------------------------------------------------
-    // AUDIO
-    // ------------------------------------------------------------------------
-
     float bass = clamp(uBass,0.,1.);
     float mid = clamp(uMid,0.,1.);
     float treble = clamp(uTreble,0.,1.);
 
     float kick = clamp(uKickPeak,0.,1.);
     float snare = clamp(uSnarePeak,0.,1.);
+    float voice = clamp(uVoicePeak,0.,1.);
 
-    // ------------------------------------------------------------------------
-    // ACCRETION DISK ENERGY
-    // ------------------------------------------------------------------------
-
-    float speed = BASE_SPEED * (
-        1.0 + bass * BASS_DISK_SPEED
-    );
+    float speed = BASE_SPEED;
 
     float glowBoost = 1.0
         + bass * BASS_DISK_GLOW
         + kick * 0.15
         + snare * 0.12;
 
-    // ------------------------------------------------------------------------
-    // CAMERA ANIMATION
-    // ------------------------------------------------------------------------
+    // FIGURE EIGHT CAMERA
 
-    // Horizontal orbit: restricted to 25%-75% of a full revolution.
-    float orbitPhase = 0.5 + 0.5 * sin(
-        uTime * CAMERA_ORBIT_SPEED + CAMERA_ORBIT_OFFSET
+    float cameraPhase = uTime * CAMERA_EIGHT_SPEED;
+
+    float sinPhase = sin(cameraPhase);
+    float cosPhase = cos(cameraPhase);
+
+    float cameraDistance = CAMERA_DISTANCE * cosPhase;
+
+    float orbitX = CAMERA_EIGHT_RADIUS
+        * sinPhase
+        * cosPhase;
+
+    float orbitY = CAMERA_EIGHT_RADIUS
+        * CAMERA_EIGHT_VERTICAL_SCALE
+        * sin(2.0 * cameraPhase)
+        * cosPhase;
+
+    vec3 cameraPos = vec3(
+        orbitX,
+        CAMERA_HEIGHT + orbitY,
+        cameraDistance
     );
 
-    float orbit = mix(
-        CAMERA_ORBIT_MIN,
-        CAMERA_ORBIT_MAX,
-        orbitPhase
-    ) * 6.28318530718;
+    // CAMERA ALWAYS LOOKS AT THE BLACK HOLE
 
-    // Camera distance breathing.
-    float cameraDistance = CAMERA_ORBIT_RADIUS
-        + sin(uTime * 0.11) * CAMERA_DISTANCE_BREATH;
+    vec3 blackHolePosition = vec3(0.2, 0.2, 0.0);
 
-    // Vertical rotation: independent, limited movement.
-    float elevationPhase = 0.5 + 0.5 * sin(
-        uTime * CAMERA_ELEVATION_SPEED
+    vec3 cameraForward = normalize(
+        blackHolePosition - cameraPos
     );
 
-    float verticalAngle = mix(
-        CAMERA_ELEVATION_MIN,
-        CAMERA_ELEVATION_MAX,
-        elevationPhase
+    vec3 worldUp = vec3(0.0, 1.0, 0.0);
+
+    vec3 cameraRight = normalize(
+        cross(cameraForward, worldUp)
     );
 
-    float verticalBob = sin(
-        uTime * CAMERA_BOB_SPEED
-    ) * CAMERA_BOB_HEIGHT;
-
-    // Camera roll: smooth independent Z-axis rotation.
-    float cameraRoll =
-        sin(uTime * CAMERA_ROLL_SPEED)
-        * CAMERA_ROLL_AMPLITUDE;
-
-    cameraRoll +=
-        sin(uTime * CAMERA_ROLL_SECONDARY_SPEED)
-        * CAMERA_ROLL_SECONDARY;
-
-    vec2 angle = vec2(
-        orbit,
-        verticalAngle
+    vec3 cameraUp = normalize(
+        cross(cameraRight, cameraForward)
     );
+
+    // CAMERA ROLL
+
+    float sceneTiltZ = sin(
+        uTime * SCENE_TILT_Z_SPEED
+    ) * SCENE_TILT_Z_AMPLITUDE;
+
+    float tiltCos = cos(sceneTiltZ);
+    float tiltSin = sin(sceneTiltZ);
+
+    vec3 tiltedRight = vec3(
+        cameraRight.x * tiltCos - cameraUp.x * tiltSin,
+        cameraRight.y * tiltCos - cameraUp.y * tiltSin,
+        cameraRight.z * tiltCos - cameraUp.z * tiltSin
+    );
+
+    vec3 tiltedUp = vec3(
+        cameraRight.x * tiltSin + cameraUp.x * tiltCos,
+        cameraRight.y * tiltSin + cameraUp.y * tiltCos,
+        cameraRight.z * tiltSin + cameraUp.z * tiltCos
+    );
+
+    vec3 tiltedForward = cameraForward;
+
+    // SCREEN COORDINATES
 
     vec2 fragCoord = vUv*uResolution;
-
-    vec2 fragCoordRot;
-
-    fragCoordRot.x = fragCoord.x*0.985+fragCoord.y*0.174;
-    fragCoordRot.y = fragCoord.y*0.985-fragCoord.x*0.174;
-
-    fragCoordRot += vec2(-0.06,0.12)*uResolution.xy;
 
     vec4 colOut = vec4(0.);
 
@@ -543,54 +741,29 @@ void main()
     for(int i=0;i<AA;i++)
     {
         vec2 screenCoord =
-            (fragCoordRot-uResolution.xy*0.5
+            (fragCoord-uResolution.xy*0.5
             +vec2(i,j)/float(AA))/uResolution.x;
 
-        // Apply camera roll around Z axis.
-        float rollCos = cos(cameraRoll);
-        float rollSin = sin(cameraRoll);
-
-        screenCoord = vec2(
-            rollCos*screenCoord.x - rollSin*screenCoord.y,
-            rollSin*screenCoord.x + rollCos*screenCoord.y
-        );
-
         vec3 ray = normalize(
-            vec3(screenCoord, 1.0)
+            tiltedForward
+            + screenCoord.x * tiltedRight
+            + screenCoord.y * tiltedUp
         );
 
-        vec3 pos = vec3(
-            0.,
-            0.05+verticalBob,
-            -cameraDistance
-        );
-
-        float dist = length(pos);
-
-        Rotate(pos,angle);
-
-        vec2 rayAngle = angle;
-
-        rayAngle.xy -= min(
-            0.3/dist,
-            3.14
-        )*vec2(1.,0.5);
-
-        Rotate(ray,rayAngle);
+        vec3 pos = cameraPos;
 
         vec4 col = vec4(0.);
         vec4 glow = vec4(0.);
         vec4 outCol = vec4(100.);
 
-        // --------------------------------------------------------------------
         // GRAVITATIONAL RAYMARCHING
-        // --------------------------------------------------------------------
 
         for(int disks=0;disks<20;disks++)
         {
             for(int h=0;h<6;h++)
             {
-                float dotpos = dot(pos,pos);
+                float dotpos = max(dot(pos,pos),0.000001);
+
                 float invDist = inversesqrt(dotpos);
                 float centDist = dotpos*invDist;
 
@@ -608,9 +781,7 @@ void main()
 
                 float invDistSqr = invDist*invDist;
 
-                // ------------------------------------------------------------
-                // KICK: GRAVITATIONAL LENSING + PROPAGATING WAVES
-                // ------------------------------------------------------------
+                // KICK GRAVITATIONAL LENSING
 
                 float lensFalloff = exp(
                     -centDist*KICK_LENS_FALLOFF
@@ -637,9 +808,7 @@ void main()
                     lensFalloff*
                     (1.0+gravitationalWave);
 
-                // ------------------------------------------------------------
-                // SNARE: INDEPENDENT GRAVITATIONAL SHOCKWAVE
-                // ------------------------------------------------------------
+                // SNARE GRAVITATIONAL SHOCKWAVES
 
                 float snarePhase =
                     centDist*SNARE_SHOCK_FREQUENCY
@@ -659,9 +828,7 @@ void main()
                 float snareLens = 1.0
                     + snareShock*SNARE_LENS_STRENGTH;
 
-                // ------------------------------------------------------------
                 // GRAVITATIONAL BENDING
-                // ------------------------------------------------------------
 
                 float bendForce = stepDist*
                     invDistSqr*_Size*0.625;
@@ -674,14 +841,23 @@ void main()
 
                 pos += stepDist*ray;
 
-                // ------------------------------------------------------------
                 // GRAVITATIONAL GLOW
-                // ------------------------------------------------------------
 
                 glow += vec4(1.2,1.1,1.,1.)*
                     (0.01*glowBoost*stepDist*
                     invDistSqr*invDistSqr*
                     clamp(centDist*2.-1.2,0.,1.));
+
+                // VOICE - INTERNAL BLACK HOLE FLASHES
+
+                vec3 voiceEmission = blackHoleVoiceFlashes(
+                    pos,
+                    voice
+                );
+
+                glow.rgb += voiceEmission
+                    * stepDist
+                    * 0.35;
             }
 
             float dist2 = length(pos);
@@ -727,9 +903,7 @@ void main()
             }
         }
 
-        // --------------------------------------------------------------------
         // FINAL COLOR
-        // --------------------------------------------------------------------
 
         if(outCol.r==100.)
         {

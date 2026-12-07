@@ -11,6 +11,11 @@ Bubaudio's core code (player, audio analysis, UI, WebGPU, etc.) is licensed unde
 | Shader | Original author | Source | License | Imported | Status |
 |--------|-----------------|--------|---------|----------|--------|
 | Black Hole (Accretion Disk) | set111 | https://www.shadertoy.com/view/tsBXW3 | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
+| Combustible Voronoi | Shane | https://www.shadertoy.com/view/4tlSzl | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
+| Protean Clouds | nimitz (twitter: @stormoid) | https://www.shadertoy.com/view/3l23Rh | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
+| Rhodium Liquid Carbon | Virgill | https://www.shadertoy.com/view/llK3Dy | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
+| Space Tunnels | Jan Mróz (jaszunio15) | https://www.shadertoy.com/view/wsGSRz | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
+| Windows 10 Wallpaper | gyabo | https://www.shadertoy.com/view/lllSR2 | CC BY-NC-SA 4.0 | 2026-12-07 | GLSL |
 
 ## Third-party shader details
 
@@ -24,13 +29,76 @@ Bubaudio's core code (player, audio analysis, UI, WebGPU, etc.) is licensed unde
 - **Status:** GLSL
 - **Adapted by:** Bubaudio
 - **Modifications:**
-  - mainImage() converted to Bubaudio fragment shader (void main + vUv)
-  - iTime -> uTime; iResolution -> uResolution
-  - iMouse (vec4 in pixels) -> uMouse (vec2 normalized 0..1) scaled by uResolution
-  - iChannel0 nebulae texture replaced with uFFTHistory sampling using uFFTHistoryOffset (indice actual); background now reacts to audio
-  - Audio reactivity added: disk rotation speed and glow respond to uBass, uKick and uVolume
+  - iChannel0 nebulae texture replaced with uFFTHistory sampling using uFFTHistoryOffset; background now reacts to audio
+  - Added an osciloscope to the accretion disk
+  - Replaced colors with a custom palette
   - AA reduced 2 -> 1 (original hint) to increase performance
-  - gl_FragColor output instead of mainImage colOut
+
+### Combustible Voronoi
+
+- **File:** `third-party/combustibleVoronoi.frag`
+- **Original author:** Shane
+- **Source:** https://www.shadertoy.com/view/4tlSzl
+- **License:** CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
+- **Imported:** 2026-12-07
+- **Status:** GLSL
+- **Adapted by:** Bubaudio
+- **Modifications:**
+  - Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)
+  - Structural reactivity
+  - Chromatic reactivity
+
+### Protean Clouds
+
+- **File:** `third-party/proteanClouds.frag`
+- **Original author:** nimitz (twitter: @stormoid)
+- **Source:** https://www.shadertoy.com/view/3l23Rh
+- **License:** CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
+- **Imported:** 2026-12-07
+- **Status:** GLSL
+- **Adapted by:** Bubaudio
+- **Modifications:**
+  - Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)
+  - Peak-only audio reactivity (bass, mid, treble, kick, snare, voice)
+
+### Rhodium Liquid Carbon
+
+- **File:** `third-party/rhodiumLiquidCarbon.frag`
+- **Original author:** Virgill
+- **Source:** https://www.shadertoy.com/view/llK3Dy
+- **License:** CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
+- **Imported:** 2026-12-07
+- **Status:** GLSL
+- **Adapted by:** Bubaudio
+- **Modifications:**
+  - Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)
+  - No audio reactivity (visualization only)
+
+### Space Tunnels
+
+- **File:** `third-party/spaceTunnels.frag`
+- **Original author:** Jan Mróz (jaszunio15)
+- **Source:** https://www.shadertoy.com/view/wsGSRz
+- **License:** CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
+- **Imported:** 2026-12-07
+- **Status:** GLSL
+- **Adapted by:** Bubaudio
+- **Modifications:**
+  - Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)
+  - No audio reactivity (visualization only)
+
+### Windows 10 Wallpaper
+
+- **File:** `third-party/w10.frag`
+- **Original author:** gyabo
+- **Source:** https://www.shadertoy.com/view/lllSR2
+- **License:** CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/
+- **Imported:** 2026-12-07
+- **Status:** GLSL
+- **Adapted by:** Bubaudio
+- **Modifications:**
+  - Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)
+  - Peak-only audio reactivity (Bass/Kick/Mid/Treble/Snare/Voice)
 
 ## Core shaders (own code, MPL-2.0)
 
@@ -40,17 +108,11 @@ Bubaudio's core code (player, audio analysis, UI, WebGPU, etc.) is licensed unde
 - dualoscy (`core/dualoscy.frag`)
 - dualwaveform (`core/dualwaveform.frag`)
 - espectrograma (`core/espectrograma.frag`)
-- freshquagga (`core/freshquagga.frag`)
 - fullscreen (`core/fullscreen.vert`)
-- ivancyberpunk (`core/ivancyberpunk.frag`)
-- krustyrl (`core/krustyrl.frag`)
-- krustyrobots (`core/krustyrobots.frag`)
 - liquidorb (`core/liquidorb.frag`)
 - livingorb (`core/livingorb.frag`)
 - livingorb2 (`core/livingorb2.frag`)
 - livingorb3 (`core/livingorb3.frag`)
 - neuralsynapse (`core/neuralsynapse.frag`)
 - plasma (`core/plasma.frag`)
-- tfractal (`core/tfractal.frag`)
 - tunnel (`core/tunnel.frag`)
-- tunnel2 (`core/tunnel2.frag`)

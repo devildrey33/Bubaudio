@@ -1,0 +1,27 @@
+{
+  "id": "proteanClouds",
+  "name": "Protean Clouds",
+  "category": "third-party",
+  "file": "third-party/proteanClouds.frag",
+  "language": "GLSL",
+  "status": "GLSL",
+  "source": {
+    "platform": "ShaderToy",
+    "url": "https://www.shadertoy.com/view/3l23Rh",
+    "originalAuthor": "nimitz (twitter: @stormoid)",
+    "importedAt": "2026-12-07",
+    "upstreamCommitOrVersion": null
+  },
+  "license": {
+    "spdx": "CC BY-NC-SA 4.0",
+    "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "source": "ShaderToy"
+  },
+  "modifications": [
+    "Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)",
+    "Peak-only audio reactivity (bass, mid, treble, kick, snare, voice)"
+  ],
+  "adaptedBy": "Bubaudio",
+  "attributionRequired": true,
+  "commercialUse": false
+}

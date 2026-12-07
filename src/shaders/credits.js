@@ -19,6 +19,11 @@ import coreNeuralsynapse  from "./metadata/core/neuralsynapse.json";
 import corePlasma         from "./metadata/core/plasma.json";
 import coreTunnel         from "./metadata/core/tunnel.json";
 import thirdPartyBlackhole from "./metadata/third-party/blackhole.json";
+import thirdPartySpaceTunnels from "./metadata/third-party/spaceTunnels.json";
+import thirdPartyCombustibleVoronoi from "./metadata/third-party/combustibleVoronoi.json";
+import thirdPartyRhodiumLiquidCarbon from "./metadata/third-party/rhodiumLiquidCarbon.json";
+import thirdPartyProteanClouds from "./metadata/third-party/proteanClouds.json";
+import thirdPartyW10 from "./metadata/third-party/w10.json";
 
 export const shaderMetadata = {
   barras        : coreBarras,
@@ -36,6 +41,11 @@ export const shaderMetadata = {
   plasma        : corePlasma,
   tunnel        : coreTunnel,
   blackhole     : thirdPartyBlackhole,
+  spaceTunnels  : thirdPartySpaceTunnels,
+  combustibleVoronoi : thirdPartyCombustibleVoronoi,
+  rhodiumLiquidCarbon : thirdPartyRhodiumLiquidCarbon,
+  proteanClouds : thirdPartyProteanClouds,
+  w10           : thirdPartyW10,
 };
 
 export function getCredits(id) {

@@ -1,0 +1,28 @@
+{
+  "id": "combustibleVoronoi",
+  "name": "Combustible Voronoi",
+  "category": "third-party",
+  "file": "third-party/combustibleVoronoi.frag",
+  "language": "GLSL",
+  "status": "GLSL",
+  "source": {
+    "platform": "ShaderToy",
+    "url": "https://www.shadertoy.com/view/4tlSzl",
+    "originalAuthor": "Shane",
+    "importedAt": "2026-12-07",
+    "upstreamCommitOrVersion": null
+  },
+  "license": {
+    "spdx": "CC BY-NC-SA 4.0",
+    "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "source": "ShaderToy"
+  },
+  "modifications": [
+    "Adapted to Bubaudio uniform conventions (uTime/uResolution, vUv)",
+    "Structural reactivity",
+    "Chromatic reactivity"    
+  ],
+  "adaptedBy": "Bubaudio",
+  "attributionRequired": true,
+  "commercialUse": false
+}

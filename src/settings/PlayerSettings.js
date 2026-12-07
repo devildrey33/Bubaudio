@@ -115,6 +115,8 @@ export default class PlayerSettings {
         shaderIndex:0,
         // Carrusel automático del selector de shaders.
         carouselEnabled: false,
+        // Segundos entre cambios en el carrusel automático.
+        carouselIntervalSeconds: 20,
         // Equalizador de 10 bandas: estado de activación y ganancias en dB.
         equalizer: {
             enabled: false,
@@ -662,7 +664,23 @@ export default class PlayerSettings {
         this.save();
     }
 
-    /** Carrusel automático del selector de shaders (cada 20 s). */
+    /** Segundos entre cambios en el carrusel automático (2–300). */
+    get carouselIntervalSeconds() {
+        const v = Number(this.#settings.carouselIntervalSeconds);
+        return Number.isFinite(v)
+            ? Math.min(300, Math.max(2, Math.round(v)))
+            : 20;
+    }
+
+    set carouselIntervalSeconds(value) {
+        const v = Number(value);
+        this.#settings.carouselIntervalSeconds = Number.isFinite(v)
+            ? Math.min(300, Math.max(2, Math.round(v)))
+            : 20;
+        this.save();
+    }
+
+    /** Carrusel automático del selector de shaders. */
     get carouselEnabled() {
         return Boolean(this.#settings.carouselEnabled);
     }

@@ -18,13 +18,10 @@
     "source": "ShaderToy"
   },
   "modifications": [
-    "mainImage() converted to Bubaudio fragment shader (void main + vUv)",
-    "iTime -> uTime; iResolution -> uResolution",
-    "iMouse (vec4 in pixels) -> uMouse (vec2 normalized 0..1) scaled by uResolution",
-    "iChannel0 nebulae texture replaced with uFFTHistory sampling using uFFTHistoryOffset (indice actual); background now reacts to audio",
-    "Audio reactivity added: disk rotation speed and glow respond to uBass, uKick and uVolume",
-    "AA reduced 2 -> 1 (original hint) to increase performance",
-    "gl_FragColor output instead of mainImage colOut"
+    "iChannel0 nebulae texture replaced with uFFTHistory sampling using uFFTHistoryOffset; background now reacts to audio",
+    "Added an osciloscope to the accretion disk",
+    "Replaced colors with a custom palette",
+    "AA reduced 2 -> 1 (original hint) to increase performance"
   ],
   "adaptedBy": "Bubaudio",
   "attributionRequired": true,
