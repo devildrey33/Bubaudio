@@ -10,6 +10,7 @@ import livingorb2 from "./core/livingorb2.frag?raw";
 import livingorb3 from "./core/livingorb3.frag?raw";
 import dualwaveform from "./core/dualwaveform.frag?raw";
 import digitalocean from "./core/digitalocean.frag?raw";
+import espectrograma from "./core/espectrograma.frag?raw";
 import neuralsynapse from "./core/neuralsynapse.frag?raw";
 import blackhole from "./third-party/blackhole.frag?raw";
 import spaceTunnels from "./third-party/spaceTunnels.frag?raw";
@@ -17,6 +18,8 @@ import combustibleVoronoi from "./third-party/combustibleVoronoi.frag?raw";
 import rhodiumLiquidCarbon from "./third-party/rhodiumLiquidCarbon.frag?raw";
 import proteanClouds from "./third-party/proteanClouds.frag?raw";
 import w10 from "./third-party/w10.frag?raw";
+import blue002 from "./third-party/blue002.frag?raw";
+import glassyField from "./third-party/glassyField.frag?raw";
 //import livingorb from "./core/livingorb.frag?raw";
 //import espectrograma from "./core/espectrograma.frag?raw";
 
@@ -50,7 +53,7 @@ const shaders = [
     //    { name : "Living Orb",   fragment : livingorb    },
     shader("livingorb2", "Living Orb 2", livingorb2),
     shader("livingorb3", "Living Orb 3", livingorb3),
-    //    { name : "Espectrograma", fragment : espectrograma },
+    shader("espectrograma", "Espectrograma", espectrograma),
 //    shader("dualoscy", "Dual Oscy", dualoscy),
 //    shader("liquidorb", "Liquid Orb", liquidorb),
     shader("dualwaveform", "Dual Wave", dualwaveform),
@@ -62,6 +65,8 @@ const shaders = [
     thirdPartyShader("rhodiumLiquidCarbon", "Rhodium Liquid Carbon", rhodiumLiquidCarbon),
     thirdPartyShader("proteanClouds", "Protean Clouds", proteanClouds),
     thirdPartyShader("w10", "Windows 10 Wallpaper", w10),
+    thirdPartyShader("blue002", "002-Blue", blue002),
+    thirdPartyShader("glassyField", "Abstract Glassy Field", glassyField),
 ];
 
 export default {

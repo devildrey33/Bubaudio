@@ -24,6 +24,8 @@ import thirdPartyCombustibleVoronoi from "./metadata/third-party/combustibleVoro
 import thirdPartyRhodiumLiquidCarbon from "./metadata/third-party/rhodiumLiquidCarbon.json";
 import thirdPartyProteanClouds from "./metadata/third-party/proteanClouds.json";
 import thirdPartyW10 from "./metadata/third-party/w10.json";
+import thirdPartyBlue002 from "./metadata/third-party/blue002.json";
+import thirdPartyGlassyField from "./metadata/third-party/glassyField.json";
 
 export const shaderMetadata = {
   barras        : coreBarras,
@@ -46,6 +48,8 @@ export const shaderMetadata = {
   rhodiumLiquidCarbon : thirdPartyRhodiumLiquidCarbon,
   proteanClouds : thirdPartyProteanClouds,
   w10           : thirdPartyW10,
+  blue002       : thirdPartyBlue002,
+  glassyField   : thirdPartyGlassyField,
 };
 
 export function getCredits(id) {
