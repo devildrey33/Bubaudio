@@ -321,21 +321,27 @@
             <!-- Progreso -->
             <div id="player-progress-container">
 
-            <span id="current-time">
-                00:00
-            </span>
+                <span id="current-time">
+                    00:00
+                </span>
 
-            <input
-                id="progress-bar"
-                type="range"
-                min="0"
-                max="100"
-                value="0"
-            >
+                <div id="progress-track-container">
+                    <canvas
+                        id="intensity-curve"
+                        aria-label="Posición de reproducción y curva de intensidad"
+                        aria-orientation="horizontal"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        aria-valuenow="0"
+                        aria-valuetext="00:00 / 00:00"
+                        role="slider"
+                        tabindex="0"
+                    ></canvas>
+                </div>
 
-            <span id="total-time">
-                00:00
-            </span>
+                <span id="total-time">
+                    00:00
+                </span>
 
         </div>
 

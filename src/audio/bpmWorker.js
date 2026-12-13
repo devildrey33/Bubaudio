@@ -14,10 +14,8 @@
  *
  * Recibe los datos PCM mono (Float32Array) y la frecuencia de muestreo,
  * calcula una envolvente de onset (bombo + spectral flux) y aplica
- * autocorrelación para encontrar el intervalo de beat. También calcula
- * un chromagram y lo correlaciona con los perfiles de Krumhansl-Schmuckler
- * para estimar la tonalidad. Devuelve { bpm, confidence, interval, key,
- * mode, keyConfidence } al hilo principal.
+ * autocorrelación para encontrar el intervalo de beat. También resume la
+ * intensidad cada 100 ms y detecta cambios estructurales destacados.
  *
  * No usa APIs de audio: la decodificación se hace en el hilo principal
  * (AudioContext.decodeAudioData), porque OfflineAudioContext no está
@@ -33,28 +31,6 @@ const KICK_MAX_HZ = 100;
 const ONSET_KICK_WEIGHT = 0.7;
 const ONSET_FLUX_WEIGHT = 0.3;
 const OCTAVE_RATIO = 0.7;
-
-// Rango de frecuencias usado para el chromagram. Las frecuencias bajas
-// (bombo, bajo) dominan las magnitudes y sesgan la tonalidad, así que se
-// excluyen. Las frecuencias muy altas aportan poco.
-const CHROMA_MIN_HZ = 100;
-const CHROMA_MAX_HZ = 5000;
-
-// Nombres de las 12 clases de altura (C, C#, D, ...).
-const PITCH_CLASS_NAMES = [
-    "C", "C#", "D", "D#", "E", "F",
-    "F#", "G", "G#", "A", "A#", "B",
-];
-
-// Perfiles de Krumhansl-Schmuckler (mayor y menor).
-const MAJOR_PROFILE = [
-    6.35, 2.23, 3.48, 2.33, 4.38, 4.09,
-    2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
-];
-const MINOR_PROFILE = [
-    6.33, 2.68, 3.52, 5.38, 2.60, 3.53,
-    2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
-];
 
 self.onmessage = async (event) => {
     const { type, samples, sampleRate } = event.data;
@@ -73,10 +49,17 @@ self.onmessage = async (event) => {
 
 function analyze(mono, sampleRate) {
     const length = mono.length;
+    const intensityCurve = buildIntensityCurve(mono, sampleRate);
 
     const frameCount = Math.floor((length - FFT_SIZE) / HOP) + 1;
     if (frameCount < 8) {
-        return { bpm: 0, confidence: 0, interval: 500, key: null, mode: null, keyConfidence: 0 };
+        return {
+            bpm: 0,
+            confidence: 0,
+            interval: 500,
+            intensityCurve,
+            events: [],
+        };
     }
 
     const binHz = sampleRate / FFT_SIZE;
@@ -89,7 +72,6 @@ function analyze(mono, sampleRate) {
 
     const kickEnv = new Float32Array(frameCount);
     const flux = new Float32Array(frameCount);
-    const chroma = new Float32Array(12);
 
     for (let f = 0; f < frameCount; f++) {
         const start = f * HOP;
@@ -105,7 +87,6 @@ function analyze(mono, sampleRate) {
 
         let kickSum = 0;
         let fluxSum = 0;
-        const frameChroma = new Float32Array(12);
         for (let i = 0; i < FFT_SIZE / 2; i++) {
             const mag = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
             if (i >= kickMinBin && i <= kickMaxBin) {
@@ -116,67 +97,17 @@ function analyze(mono, sampleRate) {
                 if (diff > 0) fluxSum += diff;
             }
             prevMag[i] = mag;
-
-            // Chromagram: proyectar la magnitud logarítmica sobre la clase
-            // de altura. Solo bins en el rango útil para evitar que el bombo
-            // y el bajo dominen la estimación. La magnitud se distribuye
-            // linealmente entre las dos clases de altura más cercanas para
-            // evitar el sesgo del redondeo (la ventana Hann dispersa la
-            // energía entre bins).
-            const freq = i * binHz;
-            if (freq >= CHROMA_MIN_HZ && freq <= CHROMA_MAX_HZ) {
-                const midi = 69 + 12 * Math.log2(freq / 440);
-                const floorMidi = Math.floor(midi);
-                const frac = midi - floorMidi;
-                const pcLow = ((floorMidi % 12) + 12) % 12;
-                const pcHigh = ((floorMidi + 1) % 12 + 12) % 12;
-                const logMag = Math.log(mag + 1);
-                frameChroma[pcLow] += logMag * (1 - frac);
-                frameChroma[pcHigh] += logMag * frac;
-            }
-        }
-
-        // Normalizar el chromagram del frame para que cada frame contribuya
-        // por igual (independiente de la energía del frame).
-        let frameMax = 0;
-        for (let i = 0; i < 12; i++) {
-            if (frameChroma[i] > frameMax) frameMax = frameChroma[i];
-        }
-        if (frameMax > 0) {
-            for (let i = 0; i < 12; i++) {
-                chroma[i] += frameChroma[i] / frameMax;
-            }
         }
 
         kickEnv[f] = kickSum / (kickMaxBin - kickMinBin + 1);
         flux[f] = fluxSum;
     }
 
-    // Promediar el chromagram sobre los frames.
-    for (let i = 0; i < 12; i++) {
-        chroma[i] /= frameCount;
-    }
-
     // Normalizar ambas señales a 0..1.
     normalize(kickEnv);
     normalize(flux);
-
-    // Tonalidad: chromagram + correlación con perfiles Krumhansl-Schmuckler.
-    console.log(
-        "C ", chroma[0].toFixed(3),
-        "C#", chroma[1].toFixed(3),
-        "D ", chroma[2].toFixed(3),
-        "D#", chroma[3].toFixed(3),
-        "E ", chroma[4].toFixed(3),
-        "F ", chroma[5].toFixed(3),
-        "F#", chroma[6].toFixed(3),
-        "G ", chroma[7].toFixed(3),
-        "G#", chroma[8].toFixed(3),
-        "A ", chroma[9].toFixed(3),
-        "A#", chroma[10].toFixed(3),
-        "B ", chroma[11].toFixed(3)
-    );
-    const keyResult = detectKey(chroma);
+    const fluxByPoint = aggregateFlux(flux, intensityCurve.length, sampleRate);
+    const events = detectEvents(intensityCurve, fluxByPoint);
 
     // Envolvente de onset con attack/release.
     const envelope = new Float32Array(frameCount);
@@ -216,7 +147,13 @@ function analyze(mono, sampleRate) {
     }
 
     if (bestLag === 0 || bestCorr <= 0) {
-        return { bpm: 0, confidence: 0, interval: 500, ...keyResult };
+        return {
+            bpm: 0,
+            confidence: 0,
+            interval: 500,
+            intensityCurve,
+            events,
+        };
     }
 
     // Corrección de octava: si el pico a la mitad o al doble del lag es
@@ -241,87 +178,116 @@ function analyze(mono, sampleRate) {
 
     const bpm = 60000 / interval;
 
-    return { bpm, confidence, interval, ...keyResult };
+    return { bpm, confidence, interval, intensityCurve, events };
 }
 
-/**
- * Detecta la tonalidad a partir del chromagram.
- *
- * Correlaciona el chromagram con los perfiles de Krumhansl-Schmuckler
- * (mayor y menor) en las 12 transposiciones y devuelve la combinación
- * con la correlación de Pearson más alta.
- *
- * @param {Float32Array} chroma Chromagram acumulado (12 clases de altura).
- * @returns {{ key: string, mode: string, keyConfidence: number }}
- */
-function detectKey(chroma) {
-    // Normalizar el chromagram a 0..1.
-    let max = 0;
-    for (let i = 0; i < 12; i++) {
-        if (chroma[i] > max) max = chroma[i];
-    }
-    if (max <= 0) {
-        return { key: null, mode: null, keyConfidence: 0 };
-    }
-    const normalized = new Float32Array(12);
-    for (let i = 0; i < 12; i++) normalized[i] = chroma[i] / max;
+function buildIntensityCurve(samples, sampleRate) {
+    const intervalSeconds = 0.1;
+    const samplesPerInterval = Math.max(1, Math.round(sampleRate * intervalSeconds));
+    const curve = [];
+    let maxRms = 0;
 
-    let bestCorr = -Infinity;
-    let bestKey = 0;
-    let bestMode = "major";
+    for (let start = 0; start < samples.length; start += samplesPerInterval) {
+        const end = Math.min(start + samplesPerInterval, samples.length);
+        let sumSquares = 0;
+        for (let i = start; i < end; i++) {
+            sumSquares += samples[i] * samples[i];
+        }
+        const rms = Math.sqrt(sumSquares / (end - start));
+        curve.push({ time: start / sampleRate, intensity: rms });
+        if (rms > maxRms) maxRms = rms;
+    }
 
-    for (let mode = 0; mode < 2; mode++) {
-        const profile = mode === 0 ? MAJOR_PROFILE : MINOR_PROFILE;
-        for (let k = 0; k < 12; k++) {
-            const corr = pearson(normalized, profile, k);
-            if (corr > bestCorr) {
-                bestCorr = corr;
-                bestKey = k;
-                bestMode = mode === 0 ? "major" : "minor";
-            }
+    if (maxRms > 0) {
+        for (const point of curve) {
+            point.intensity = Math.min(1, point.intensity / maxRms);
         }
     }
 
-    // Confianza: correlación de Pearson del mejor candidato, acotada a 0..1.
-    const keyConfidence = Math.max(0, Math.min(1, bestCorr));
-
-    return {
-        key: PITCH_CLASS_NAMES[bestKey],
-        mode: bestMode,
-        keyConfidence,
-    };
+    return curve;
 }
 
-/**
- * Correlación de Pearson entre el chromagram y un perfil transpuesto.
- *
- * El perfil está centrado en la clase de altura 0 (tónica); la transposición
- * k significa que la tónica real es la clase de altura k, es decir,
- * profile[i] corresponde a chroma[(i + k) % 12].
- */
-function pearson(chroma, profile, k) {
-    let sumX = 0;
-    let sumY = 0;
-    for (let i = 0; i < 12; i++) {
-        sumX += chroma[(i + k) % 12];
-        sumY += profile[i];
-    }
-    const meanX = sumX / 12;
-    const meanY = sumY / 12;
+function aggregateFlux(flux, pointCount, sampleRate) {
+    const fluxByPoint = new Float32Array(pointCount);
+    const framesPerInterval = (sampleRate * 0.1) / HOP;
 
-    let num = 0;
-    let denX = 0;
-    let denY = 0;
-    for (let i = 0; i < 12; i++) {
-        const x = chroma[(i + k) % 12] - meanX;
-        const y = profile[i] - meanY;
-        num += x * y;
-        denX += x * x;
-        denY += y * y;
+    for (let frame = 0; frame < flux.length; frame++) {
+        const point = Math.min(
+            pointCount - 1,
+            Math.floor(frame / framesPerInterval)
+        );
+        if (flux[frame] > fluxByPoint[point]) {
+            fluxByPoint[point] = flux[frame];
+        }
     }
 
-    const den = Math.sqrt(denX * denY);
-    return den > 0 ? num / den : 0;
+    return fluxByPoint;
+}
+
+function detectEvents(curve, fluxByPoint) {
+    const events = [];
+    const windowSize = 10;
+    const localPeakRadius = 3;
+    const minimumSeparation = 80;
+    const scores = new Float32Array(curve.length);
+
+    for (let i = windowSize; i < curve.length - windowSize; i++) {
+        let before = 0;
+        let after = 0;
+        for (let offset = 1; offset <= windowSize; offset++) {
+            before += curve[i - offset].intensity;
+            after += curve[i + offset].intensity;
+        }
+        const energyChange = Math.abs(after - before) / windowSize;
+        scores[i] = Math.min(1, energyChange * 4) * 0.65 +
+            fluxByPoint[i] * 0.35;
+    }
+
+    let maxScore = 0;
+    for (const score of scores) {
+        if (score > maxScore) maxScore = score;
+    }
+    if (maxScore === 0) return events;
+
+    const candidates = [];
+    for (let i = windowSize; i < curve.length - windowSize; i++) {
+        const score = scores[i];
+        if (score < Math.max(0.3, maxScore * 0.5)) continue;
+
+        let isLocalPeak = true;
+        for (
+            let j = Math.max(windowSize, i - localPeakRadius);
+            j <= Math.min(curve.length - windowSize - 1, i + localPeakRadius);
+            j++
+        ) {
+            if (scores[j] > score) {
+                isLocalPeak = false;
+                break;
+            }
+        }
+        if (isLocalPeak) candidates.push({ index: i, score });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const selected = [];
+    for (const candidate of candidates) {
+        if (selected.some(
+            (event) => Math.abs(event.index - candidate.index) < minimumSeparation
+        )) {
+            continue;
+        }
+        selected.push(candidate);
+        if (selected.length >= 24) break;
+    }
+
+    selected.sort((a, b) => a.index - b.index);
+    for (const event of selected) {
+        events.push({
+            time: curve[event.index].time,
+            score: event.score,
+        });
+    }
+    return events;
 }
 
 function normalize(arr) {

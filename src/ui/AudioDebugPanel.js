@@ -24,7 +24,7 @@ const LEVELS = [
 
     { key: "flux"    , label: "Flux" },
     { key: "centroid", label: "Centroid" },
-    { key: "centroidPeak", label: "Cen. Peak" } // EN PRUEBAS NO HAY UNIFORM
+    { key: "eventPhase", label: "uEvent" }
 ];
 
 
@@ -36,7 +36,6 @@ export default class AudioDebugPanel {
     #animationFrame = null;
     #fpsValue;
     #bpmValue;
-    #keyValue;
     #lastFrameTime = null;
     #fps = 0;
     #collapsed = false
@@ -73,17 +72,10 @@ export default class AudioDebugPanel {
         bpmLabel.className = "audio-debug-fps-label";
         bpmLabel.textContent = " BPM";
 
-        this.#keyValue = document.createElement("span");
-        this.#keyValue.className = "audio-debug-fps-value";
-        this.#keyValue.textContent = "--";
-
-
         leftSide.append(
             this.#toggleButton,
-//            titleText,
             this.#bpmValue,
             bpmLabel,
-            this.#keyValue,
         );
 
         const fpsContainer = document.createElement("span");
@@ -172,12 +164,21 @@ export default class AudioDebugPanel {
 
     #update(time = performance.now()) {
         for (const level of LEVELS) {
-            const value = Math.max(0, Math.min(1, this.#audio[level.key]));
+            const rawValue = this.#audio[level.key];
+            const maxValue = level.key === "eventPhase"
+                ? Math.max(1, this.#audio.events.length)
+                : 1;
+            const value = Math.max(
+                0,
+                Math.min(1, rawValue / maxValue)
+            );
             const percent = Math.round(value * 100);
             const elements = this.#levels.get(level.key);
 
             elements.fill.style.width = `${percent}%`;
-            elements.value.textContent = `${percent}%`;
+            elements.value.textContent = level.key === "eventPhase"
+                ? rawValue.toFixed(2)
+                : `${percent}%`;
             elements.meter.setAttribute("aria-valuenow", String(percent));
             if (level.key === "centroid") {
                 const hue = 240 - (value * 240);
@@ -192,13 +193,6 @@ export default class AudioDebugPanel {
         const bpmNormalized = Math.max(0, Math.min(1, (bpm - 60) / 140));
         const bpmHue = bpmNormalized * 120;
         this.#bpmValue.style.color = `hsl(${bpmHue}deg 100% 50%)`;
-
-        // Tonalidad
-        const key = this.#audio.key;
-        const mode = this.#audio.mode;
-        this.#keyValue.textContent = key
-            ? `${key} ${mode === "major" ? "mayor" : "menor"}`
-            : "--";
 
         // FPS
         if (this.#lastFrameTime !== null) {

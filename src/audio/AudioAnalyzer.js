@@ -175,7 +175,6 @@ export default class AudioAnalyzer {
     #flux = 0.0;
     // Centro de gravedad espectral normalizado (0-1)
     #centroid = 0.0;    
-    #centroidPeak = 0.0;
 
     // =========================================================================
     // BPM (análisis offline en Web Worker)
@@ -186,11 +185,10 @@ export default class AudioAnalyzer {
     #beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
     // Confianza del pico de autocorrelación del último cálculo (0..1).
     #bpmConfidence = 0;
-    // Tonalidad estimada offline (null = aún no calculada).
-    #key = null;
-    #mode = null;
-    // Confianza de la tonalidad (0..1).
-    #keyConfidence = 0;
+    // Resumen offline de intensidad y cambios musicales de la pista.
+    #intensityCurve = [];
+    #events = [];
+    #intensityAnalysisStatus = "idle";
     // Analizador offline de BPM (Web Worker).
     #bpmAnalyzer = null;
 
@@ -307,7 +305,7 @@ export default class AudioAnalyzer {
         this.#audioElement.load();
 
         // Lanzar el análisis offline de BPM en un Web Worker.
-        //this.#startBpmAnalysis(data);
+        this.#startBpmAnalysis(data);
     }
 
     /**
@@ -319,17 +317,19 @@ export default class AudioAnalyzer {
      * @param {Uint8Array} data Bytes del archivo de audio.
      */
     #startBpmAnalysis(data) {
+        this.#intensityAnalysisStatus = "analyzing";
         this.#bpmAnalyzer.analyze(
             data,
-            ({ bpm, confidence, interval, key, mode, keyConfidence }) => {
+            ({ bpm, confidence, interval, intensityCurve, events }) => {
                 this.#bpm = bpm;
                 this.#beatInterval = interval;
                 this.#bpmConfidence = confidence;
-                this.#key = key;
-                this.#mode = mode;
-                this.#keyConfidence = keyConfidence;
+                this.#intensityCurve = intensityCurve;
+                this.#events = events;
+                this.#intensityAnalysisStatus = "complete";
             },
             (err) => {
+                this.#intensityAnalysisStatus = "error";
                 console.warn("BPM analysis failed:", err);
             }
         );
@@ -444,14 +444,9 @@ export default class AudioAnalyzer {
         const flux = this.#calculateFlux();
         this.#flux = this.#envelope(this.#flux, flux, 0.35, 0.08);
 
-        const previousCentroid = this.#centroid;
-
         const centroid = this.#calculateCentroid();
 
         this.#centroid = this.#envelope(this.#centroid, centroid, 0.15, 0.08);
-        const centroidChange = Math.abs(this.#centroid - previousCentroid);
-        const centroidTransient = Math.min(1.0, centroidChange * 50.0);
-        this.#centroidPeak = Math.max(centroidTransient, this.#centroidPeak * 0.90);
     }
 
     /** Obtiene los niveles generales de graves, medios, agudos y volumen. */
@@ -526,9 +521,9 @@ export default class AudioAnalyzer {
         this.#bpm = 0;
         this.#beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
         this.#bpmConfidence = 0;
-        this.#key = null;
-        this.#mode = null;
-        this.#keyConfidence = 0;
+        this.#intensityCurve = [];
+        this.#events = [];
+        this.#intensityAnalysisStatus = "idle";
     }
 
     /** Calcula cambios de bandas, actualiza baselines y refresca todos los picos. */
@@ -980,29 +975,42 @@ export default class AudioAnalyzer {
         return this.#bpmConfidence;
     }
 
-    /**
-     * Tonalidad estimada offline (p. ej. "C", "A").
-     * null = aún no calculada o no disponible.
-     */
-    get key() {
-        return this.#key;
+    /** Curva offline de intensidad normalizada, muestreada cada 100 ms. */
+    get intensityCurve() {
+        return this.#intensityCurve;
     }
 
-    /**
-     * Modo de la tonalidad estimada ("major" o "minor").
-     * null = aún no calculado o no disponible.
-     */
-    get mode() {
-        return this.#mode;
+    /** Estado del análisis offline de intensidad. */
+    get intensityAnalysisStatus() {
+        return this.#intensityAnalysisStatus;
     }
 
-    /**
-     * Confianza de la tonalidad estimada (0..1).
-     * Valores altos indican una tonalidad clara; valores bajos indican
-     * que la estimación es incierta.
-     */
-    get keyConfidence() {
-        return this.#keyConfidence;
+    /** Eventos estructurales destacados detectados durante el análisis. */
+    get events() {
+        return this.#events;
+    }
+
+    /** Fase interpolada entre eventos, compartida con el uniform uEvent. */
+    get eventPhase() {
+        const events = this.#events;
+        if (events.length === 0) return 0;
+
+        const time = this.currentTime;
+        if (time < events[0].time) return 0;
+
+        for (let i = 0; i < events.length; i++) {
+            const start = events[i].time;
+            const end = i + 1 < events.length
+                ? events[i + 1].time
+                : this.duration;
+            if (time < end) {
+                if (end <= start) return i;
+                const progress = (time - start) / (end - start);
+                return i + Math.max(0, Math.min(1, progress));
+            }
+        }
+
+        return events.length;
     }
 
     /**
@@ -1020,10 +1028,6 @@ export default class AudioAnalyzer {
         }
         const intervalSec = this.#beatInterval / 1000;
         return (this.#audioElement.currentTime / intervalSec) % 1;
-    }
-
-    get centroidPeak() {
-        return this.#centroidPeak;
     }
 }
 

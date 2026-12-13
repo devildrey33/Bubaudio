@@ -181,6 +181,7 @@ export default class Visualizer {
 
             uBPM       : { value : 0 },
             uBeatPhase : { value : 0 },
+            uEvent     : { value : 0 },
 
             uWaveform : { value : this.#waveformTexture },
             uSpectrum : { value : this.#fftTexture },
@@ -356,6 +357,7 @@ export default class Visualizer {
         this.#uniforms.uCentroid.value      = this.#audio.centroid;
         this.#uniforms.uBPM.value           = this.#audio.bpm;
         this.#uniforms.uBeatPhase.value     = this.#audio.beatPhase;
+        this.#uniforms.uEvent.value         = this.#audio.eventPhase;
 
         // Mouse
         this.#uniforms.uMouse.value.copy(this.#mouse);

@@ -1,12 +1,31 @@
 
-// ============================================================================
-// Black Hole with Accretion Disk (Bubaudio adaptation)
-// ----------------------------------------------------------------------------
-// Original shader: "Black hole with accretion disk" by set111
-// Original source: https://www.shadertoy.com/view/tsBXW3
-// Original license: CC BY-NC-SA 4.0 (Shadertoy default - verify on the original source page before any commercial use)
-// Adapted by: Bubaudio
-// ============================================================================
+/*
+ * Black Hole with Accretion Disk — Bubaudio Edition
+ * Original shader: set111
+ * Original source: https://www.shadertoy.com/view/tsBXW3
+ *
+ * Adaptation:
+ * - Shadertoy -> Bubaudio / Three.js ShaderMaterial
+ * - GLSL ES 1.00
+ * - Procedural nebulae
+ * - Procedural individual stars (jittered grid)
+ * - Kick peak: horizontal deformation
+ * - Snare peak: vertical deformation
+ * - Hi-hat peak: nebula brightness and color
+ * - Voice peak: star flashes and halos
+ * - Subtle camera orbit on XZ
+ * - Animated black hole inclination
+ * - Dimensional travel system
+ * - Continuous event-driven camera travel
+ * - Camera always looks at the black hole
+ * - Four alternating universes:
+ *   1 = Original universe
+ *   2 = Original inverted
+ *   3 = Emerald universe
+ *   4 = Emerald inverted
+ *
+ * Original license: CC BY-NC-SA 4.0
+ */
 
 precision highp float;
 
@@ -14,124 +33,91 @@ varying vec2 vUv;
 
 uniform float uTime;
 uniform vec2 uResolution;
+uniform float uEvent;
 
 uniform float uKickPeak;
 uniform float uSnarePeak;
-uniform float uVoicePeak;
 uniform float uHiHatPeak;
-
-uniform float uBass;
-uniform float uMid;
-uniform float uTreble;
-
-uniform sampler2D uWaveform;
+uniform float uVoicePeak;
 
 // ============================================================================
-// QUALITY
+// GENERAL SETTINGS
 // ============================================================================
 
 #define AA 1
-#define BASE_SPEED 3.0
-#define _Steps 12.
+
+#define _Speed 3.0
+#define _Steps 24.0
 #define _Size 0.3
 
 // ============================================================================
-// HI-HAT STAR GLOW - INTENSITY CONTROLS
+// CAMERA ORBIT
 // ============================================================================
 
-#define HIHAT_GLOW_THRESHOLD_BASE  0.925
-#define HIHAT_GLOW_THRESHOLD_PEAK  0.840
-#define HIHAT_GLOW_BASE            0.05
-#define HIHAT_GLOW_AUDIO           2.00
-#define HIHAT_GLOW_BROAD           0.25
-#define HIHAT_GLOW_TIGHT           0.50
-#define HIHAT_STAR_FLASH           1.00
+#define CAMERA_ORBIT_RADIUS .365
+#define CAMERA_ORBIT_SPEED  1.12
 
 // ============================================================================
-// CAMERA - FIGURE EIGHT THROUGH BLACK HOLE
+// CONTINUOUS CAMERA TRAVEL
 // ============================================================================
 
-#define CAMERA_EIGHT_SPEED 0.18
-#define CAMERA_EIGHT_RADIUS 8.0
-#define CAMERA_EIGHT_VERTICAL_SCALE 0.50
-
-#define CAMERA_DISTANCE 15.0
-#define CAMERA_HEIGHT 0.0
+#define CAMERA_TRAVEL_START_Z  20.0
+#define CAMERA_TRAVEL_END_Z   -20.0
+#define CAMERA_CROSSING_OFFSET_Y 0.12
 
 // ============================================================================
-// CAMERA ROLL - CONTINUOUS Z AXIS ROTATION
+// BLACK HOLE AUDIO REACTIVITY
 // ============================================================================
 
-#define CAMERA_ROLL_SPEED 0.035
+#define KICK_WIDTH_STRENGTH   0.30
+#define SNARE_HEIGHT_STRENGTH 0.30
 
 // ============================================================================
-// REALITY INVERSION
+// NEBULA AUDIO REACTIVITY — HI-HAT
 // ============================================================================
 
-#define REALITY_TRANSITION_WIDTH 0.08
+#define NEBULA_HIHAT_STRENGTH  1.65
+#define NEBULA_HIHAT_GLOW      0.45
 
 // ============================================================================
-// GRAVITATIONAL OSCILLOSCOPE
+// STAR SETTINGS
 // ============================================================================
 
-#define OSCILLOSCOPE_RADIUS 5.8
-#define OSCILLOSCOPE_AMPLITUDE 1.42
-#define OSCILLOSCOPE_WIDTH 0.12
-#define OSCILLOSCOPE_GLOW 0.65
-#define OSCILLOSCOPE_BRIGHTNESS 1.5
-#define OSCILLOSCOPE_COLOR_MIX 0.28
+#define STAR_THRESHOLD 0.988
+#define STAR_GRID_SCALE 240.0
+
+#define STAR_SIZE_MIN 0.055
+#define STAR_SIZE_MAX 0.110
+
+#define STAR_GLOW 0.25
 
 // ============================================================================
-// KICK - GRAVITATIONAL WAVES
+// STAR AUDIO REACTIVITY — VOICE
 // ============================================================================
 
-#define KICK_LENS_STRENGTH 0.75
-#define KICK_LENS_FALLOFF 0.35
-
-#define KICK_WAVE_FREQUENCY 9.0
-#define KICK_WAVE_SPEED 3.5
-#define KICK_WAVE_AMPLITUDE 0.45
-#define KICK_WAVE_WIDTH 0.65
+#define STAR_VOICE_STRENGTH 1.20
+#define STAR_VOICE_GLOW     1.50
 
 // ============================================================================
-// AUDIO REACTIVITY
+// ACCRETION DISK AUDIO REACTIVITY — VOICE
 // ============================================================================
 
-#define BASS_DISK_SPEED 0.22
-#define BASS_DISK_GLOW 0.45
-#define BASS_DISK_HEAT 0.30
-
-#define MID_TURBULENCE 0.35
-#define MID_DISK_VARIATION 0.18
-
-#define TREBLE_TURBULENCE 0.20
-
-#define SNARE_SHOCK_STRENGTH 0.65
-#define SNARE_SHOCK_FREQUENCY 12.0
-#define SNARE_SHOCK_SPEED 5.0
-#define SNARE_SHOCK_WIDTH 0.45
-#define SNARE_LENS_STRENGTH 0.30
+#define DISK_VOICE_BRIGHTNESS 0.85
 
 // ============================================================================
-// VOICE - BLACK HOLE INTERNAL FLASHES
+// BLACK HOLE ANGLE ANIMATION
 // ============================================================================
 
-#define VOICE_FLASH_STRENGTH 2.8
-#define VOICE_FLASH_RADIUS 0.24
-#define VOICE_FLASH_COUNT 5.0
-#define VOICE_FLASH_SPEED 3.5
-#define VOICE_FLASH_GLOW 0.75
-#define VOICE_FLASH_CORE 1.8
-
-#define NEBULA_INTENSITY 0.037
+#define BLACK_HOLE_ANGLE_Y_RANGE 0.32
+#define BLACK_HOLE_ANGLE_Y_SPEED 0.10
 
 // ============================================================================
-// UTILS
+// HASH & NOISE
 // ============================================================================
 
 float hash(float x)
 {
-    return fract(sin(x)*152754.742);
+    return fract(sin(x) * 152754.742);
 }
 
 float hash(vec2 x)
@@ -141,115 +127,25 @@ float hash(vec2 x)
 
 float value(vec2 p, float f)
 {
-    float bl = hash(floor(p*f + vec2(0.,0.)));
-    float br = hash(floor(p*f + vec2(1.,0.)));
-    float tl = hash(floor(p*f + vec2(0.,1.)));
-    float tr = hash(floor(p*f + vec2(1.,1.)));
+    float bl = hash(floor(p * f + vec2(0.0, 0.0)));
+    float br = hash(floor(p * f + vec2(1.0, 0.0)));
+    float tl = hash(floor(p * f + vec2(0.0, 1.0)));
+    float tr = hash(floor(p * f + vec2(1.0, 1.0)));
 
-    vec2 fr = fract(p*f);
-    fr = (3. - 2.*fr)*fr*fr;
+    vec2 fr = fract(p * f);
+    fr = (3.0 - 2.0 * fr) * fr * fr;
 
-    float b = mix(bl,br,fr.x);
-    float t = mix(tl,tr,fr.x);
+    float b = mix(bl, br, fr.x);
+    float t = mix(tl, tr, fr.x);
 
-    return mix(b,t,fr.y);
+    return mix(b, t, fr.y);
 }
 
 // ============================================================================
-// VOICE FLASHES - INTERNAL ENERGY BURSTS
+// FRACTAL BROWNIAN MOTION
 // ============================================================================
 
-float voiceFlashHash(float n)
-{
-    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
-}
-
-vec3 blackHoleVoiceFlashes(vec3 position, float voice)
-{
-    vec3 emission = vec3(0.0);
-
-    if(voice < 0.001)
-        return emission;
-
-    float cycle = uTime * VOICE_FLASH_SPEED;
-
-    for(float i = 0.0; i < VOICE_FLASH_COUNT; i++)
-    {
-        float seed = i * 17.31;
-
-        float phase = fract(
-            cycle + voiceFlashHash(seed)
-        );
-
-        float envelope = smoothstep(0.0, 0.08, phase)
-            * (1.0 - smoothstep(0.20, 0.65, phase));
-
-        float theta = voiceFlashHash(seed + 1.0) * 6.2831853;
-        float phi = voiceFlashHash(seed + 2.0) * 2.0 - 1.0;
-
-        vec3 direction = vec3(
-            cos(theta) * sqrt(1.0 - phi * phi),
-            phi,
-            sin(theta) * sqrt(1.0 - phi * phi)
-        );
-
-        float radialVariation = voiceFlashHash(seed + 3.0);
-
-        vec3 flashPosition = direction * mix(
-            _Size * 0.12,
-            _Size * 0.85,
-            radialVariation
-        );
-
-        float distanceToFlash = length(position - flashPosition);
-
-        float flashSize = _Size * VOICE_FLASH_RADIUS;
-
-        float core = exp(
-            -distanceToFlash * distanceToFlash /
-            (flashSize * flashSize * 0.12)
-        );
-
-        float halo = exp(
-            -distanceToFlash / (flashSize * 2.5)
-        );
-
-        float expansion = 1.0 + phase * 1.8;
-
-        float radialPulse = exp(
-            -distanceToFlash * distanceToFlash /
-            (flashSize * flashSize * expansion)
-        );
-
-        float intensity = envelope * voice * (
-            core * VOICE_FLASH_CORE
-            + halo * VOICE_FLASH_GLOW
-            + radialPulse * 0.45
-        );
-
-        vec3 flashColor = mix(
-            vec3(0.12, 0.45, 1.0),
-            vec3(0.85, 0.35, 1.0),
-            voiceFlashHash(seed + 4.0)
-        );
-
-        flashColor = mix(
-            flashColor,
-            vec3(0.85, 0.95, 1.0),
-            core * 0.8
-        );
-
-        emission += flashColor * intensity;
-    }
-
-    return emission * VOICE_FLASH_STRENGTH;
-}
-
-// ============================================================================
-// PROCEDURAL NEBULAE
-// ============================================================================
-
-float nebulaFBM(vec2 p)
+float fbm(vec2 p)
 {
     float result = 0.0;
     float amplitude = 0.5;
@@ -264,710 +160,800 @@ float nebulaFBM(vec2 p)
     return result;
 }
 
-vec3 proceduralNebula2D(vec2 uv)
+// ============================================================================
+// PROCEDURAL NEBULAE — ORIGINAL / EMERALD PALETTES
+// ============================================================================
+
+vec3 proceduralNebula(vec2 uv, float emeraldBlend)
 {
     vec2 p = uv * 1.8;
 
-    float warp1 = nebulaFBM(p + vec2(2.4, 1.7));
-    float warp2 = nebulaFBM(p + vec2(7.1, 3.2));
+    float warp1 = fbm(p + vec2(2.4, 1.7));
+    float warp2 = fbm(p + vec2(7.1, 3.2));
 
     vec2 warped = p + vec2(
         warp1 - 0.5,
         warp2 - 0.5
     ) * 0.65;
 
-    float cloud1 = nebulaFBM(warped * 2.0 + vec2(1.3, 4.7));
-    float cloud2 = nebulaFBM(warped * 3.2 + vec2(8.2, 2.1));
-    float cloud3 = nebulaFBM(warped * 5.0 + vec2(3.4, 9.1));
+    float cloud1 = fbm(warped * 2.0 + vec2(1.3, 4.7));
+    float cloud2 = fbm(warped * 3.2 + vec2(8.2, 2.1));
+    float cloud3 = fbm(warped * 5.0 + vec2(3.4, 9.1));
 
     float clouds = cloud1 * 0.55
                  + cloud2 * 0.30
                  + cloud3 * 0.15;
 
     float density = smoothstep(0.43, 0.76, clouds);
+
     density *= smoothstep(0.32, 0.52, cloud1);
+
     density = pow(density, 1.5);
 
-    float detail = nebulaFBM(warped * 9.0 + vec2(5.2, 1.8));
+    float detail = fbm(warped * 9.0 + vec2(5.2, 1.8));
+
     density *= 0.75 + detail * 0.5;
+
+    // ORIGINAL UNIVERSE — PURPLE / BLUE
 
     vec3 purple = vec3(0.22, 0.055, 0.38);
     vec3 blue   = vec3(0.035, 0.12, 0.42);
     vec3 cyan   = vec3(0.025, 0.24, 0.34);
     vec3 pink   = vec3(0.42, 0.075, 0.20);
 
-    vec3 color = mix(purple, blue, cloud2);
-    color = mix(color, cyan, smoothstep(0.58, 0.85, cloud3));
-    color = mix(color, pink, smoothstep(0.65, 0.88, cloud1));
+    vec3 originalColor = mix(purple, blue, cloud2);
 
-    float voiceLight = 1.0 + clamp(uVoicePeak, 0.0, 1.0) * 1.8;
-    return color * density * NEBULA_INTENSITY * voiceLight;
-}
+    originalColor = mix(
+        originalColor,
+        cyan,
+        smoothstep(0.58, 0.85, cloud3)
+    );
 
-vec3 proceduralNebula(vec3 ray)
-{
-    vec3 dir = normalize(ray);
+    originalColor = mix(
+        originalColor,
+        pink,
+        smoothstep(0.65, 0.88, cloud1)
+    );
 
-    vec3 weights = pow(abs(dir), vec3(4.0));
-    weights /= max(weights.x + weights.y + weights.z, 0.0001);
+    // EMERALD UNIVERSE — JADE / EMERALD / TURQUOISE
 
-    vec3 nebulaX = proceduralNebula2D(dir.zy * 1.5);
-    vec3 nebulaY = proceduralNebula2D(dir.xz * 1.5);
-    vec3 nebulaZ = proceduralNebula2D(dir.xy * 1.5);
+    vec3 emerald = vec3(0.015, 0.24, 0.105);
+    vec3 jade    = vec3(0.025, 0.42, 0.22);
+    vec3 mint    = vec3(0.055, 0.48, 0.39);
+    vec3 teal    = vec3(0.015, 0.20, 0.24);
 
-    return nebulaX * weights.x
-         + nebulaY * weights.y
-         + nebulaZ * weights.z;
-}
+    vec3 emeraldColor = mix(emerald, jade, cloud2);
 
-// ============================================================================
-// BACKGROUND
-// ============================================================================
+    emeraldColor = mix(
+        emeraldColor,
+        mint,
+        smoothstep(0.58, 0.85, cloud3)
+    );
 
-vec4 background(vec3 ray)
-{
-    vec3 dir = normalize(ray);
+    emeraldColor = mix(
+        emeraldColor,
+        teal,
+        smoothstep(0.65, 0.88, cloud1)
+    );
 
-    vec3 weights = pow(abs(dir), vec3(4.0));
-    weights /= max(weights.x + weights.y + weights.z, 0.0001);
+    // UNIVERSE PALETTE TRANSITION
 
-    float brightnessX = value(dir.zy * 3.0, 100.0);
-    float brightnessY = value(dir.xz * 3.0, 100.0);
-    float brightnessZ = value(dir.xy * 3.0, 100.0);
+    vec3 color = mix(
+        originalColor,
+        emeraldColor,
+        emeraldBlend
+    );
 
-    float colorX = value(dir.zy * 2.0, 20.0);
-    float colorY = value(dir.xz * 2.0, 20.0);
-    float colorZ = value(dir.xy * 2.0, 20.0);
-
-    float brightness = brightnessX * weights.x
-                     + brightnessY * weights.y
-                     + brightnessZ * weights.z;
-
-    float starColor = colorX * weights.x
-                    + colorY * weights.y
-                    + colorZ * weights.z;
+    // HI-HAT REACTIVITY
 
     float hiHat = clamp(uHiHatPeak, 0.0, 1.0);
 
-    float starIntensity = pow(brightness, 256.0);
-    starIntensity = clamp(starIntensity * 100.0, 0.0, 1.0);
+    float nebulaBoost = 1.0
+                      + hiHat * NEBULA_HIHAT_STRENGTH;
 
-    vec3 starTint = mix(
-        vec3(1.0, 0.6, 0.2),
-        vec3(0.2, 0.6, 1.0),
-        starColor
-    );
+    color *= nebulaBoost;
 
-    float glowThreshold = mix(HIHAT_GLOW_THRESHOLD_BASE, HIHAT_GLOW_THRESHOLD_PEAK, hiHat);
+    color += color * hiHat * NEBULA_HIHAT_GLOW;
 
-    float glowX = smoothstep(glowThreshold, 0.999, brightnessX);
-    float glowY = smoothstep(glowThreshold, 0.999, brightnessY);
-    float glowZ = smoothstep(glowThreshold, 0.999, brightnessZ);
-
-    float starGlow = glowX * weights.x
-                   + glowY * weights.y
-                   + glowZ * weights.z;
-
-    float broadGlow = pow(clamp(starGlow, 0.0, 1.0), 1.35);
-    float tightGlow = pow(clamp(starGlow, 0.0, 1.0), 3.0);
-
-    float glowEnergy = HIHAT_GLOW_BASE + hiHat * HIHAT_GLOW_AUDIO;
-    vec3 glowTint = mix(starTint, vec3(0.72, 0.86, 1.0), 0.38);
-
-    vec3 stellarGlow = glowTint * (
-        broadGlow * glowEnergy * HIHAT_GLOW_BROAD
-        + tightGlow * glowEnergy * HIHAT_GLOW_TIGHT
-    );
-
-    float starFlash = 1.0 + hiHat * HIHAT_STAR_FLASH;
-    vec3 stars = starTint * starIntensity * starFlash;
-
-    vec3 nebula = proceduralNebula(dir);
-    vec3 backgroundColor = nebula + stellarGlow + stars;
-    return vec4(backgroundColor, 1.0);
+    return color * density * 0.07;
 }
 
 // ============================================================================
-// GRAVITATIONAL OSCILLOSCOPE
+// PROCEDURAL STAR FIELD
 // ============================================================================
 
-float circularWaveform(vec3 position)
+vec3 starField(vec2 uv, float emeraldBlend)
 {
-    float angle = atan(position.z, position.x);
+    vec2 p = uv * STAR_GRID_SCALE;
 
-    float angle01 = fract(
-        angle / 6.28318530718 + 1.0
-    );
+    vec2 cell = floor(p);
+    vec2 local = fract(p);
 
-    float waveX;
+    vec3 stars = vec3(0.0);
 
-    if(angle01 < 0.5)
+    for(int y = -1; y <= 1; y++)
     {
-        waveX = angle01 * 2.0;
-    }
-    else
-    {
-        waveX = 2.0 - angle01 * 2.0;
+        for(int x = -1; x <= 1; x++)
+        {
+            vec2 neighbor = vec2(float(x), float(y));
+            vec2 id = cell + neighbor;
+
+            float presence = step(
+                STAR_THRESHOLD,
+                hash(id)
+            );
+
+            vec2 randomPos = vec2(
+                hash(id + vec2(17.1, 3.7)),
+                hash(id + vec2(7.2, 19.3))
+            );
+
+            vec2 starPos = neighbor + mix(
+                vec2(0.2),
+                vec2(0.8),
+                randomPos
+            );
+
+            vec2 delta = local - starPos;
+
+            float distanceToStar = length(delta);
+
+            float randomSize = hash(id + vec2(5.3, 11.7));
+
+            float radius = mix(
+                STAR_SIZE_MIN,
+                STAR_SIZE_MAX,
+                randomSize
+            );
+
+            float core = 1.0 - smoothstep(
+                radius * 0.15,
+                radius,
+                distanceToStar
+            );
+
+            float halo = exp(
+                -distanceToStar * distanceToStar /
+                (radius * radius * 12.0)
+            );
+
+            float brightness = mix(
+                0.45,
+                1.0,
+                hash(id + vec2(31.7, 9.2))
+            );
+
+            float colorVariation = hash(id + vec2(13.4, 27.1));
+
+            vec3 originalStarColor = mix(
+                vec3(1.0, 0.72, 0.48),
+                vec3(0.55, 0.78, 1.0),
+                colorVariation
+            );
+
+            vec3 emeraldStarColor = mix(
+                vec3(0.62, 1.0, 0.76),
+                vec3(0.35, 0.92, 0.82),
+                colorVariation
+            );
+
+            vec3 starColor = mix(
+                originalStarColor,
+                emeraldStarColor,
+                emeraldBlend
+            );
+
+            float voice = clamp(uVoicePeak, 0.0, 1.0);
+
+            float voiceBoost = 1.0
+                             + voice * STAR_VOICE_STRENGTH;
+
+            float voiceHalo = halo
+                            * voice
+                            * STAR_VOICE_GLOW;
+
+            float intensity = (
+                core * voiceBoost
+                + halo * STAR_GLOW
+                + voiceHalo
+            ) * presence * brightness;
+
+            stars += starColor * intensity;
+        }
     }
 
-    float signal = texture2D(
-        uWaveform,
-        vec2(clamp(waveX, 0.0, 1.0), 0.5)
-    ).r;
-
-    return signal * 2.0 - 1.0;
+    return stars;
 }
 
-vec3 gravitationalOscilloscope(
-    vec3 position,
-    float radius,
-    vec3 plasmaColor
+// ============================================================================
+// SPACE BACKGROUND
+// ============================================================================
+
+vec4 background(vec3 ray, float emeraldBlend)
+{
+    ray = normalize(ray);
+
+    vec3 weights = pow(abs(ray), vec3(4.0));
+
+    weights /= max(
+        weights.x + weights.y + weights.z,
+        0.0001
+    );
+
+    vec2 uvX = ray.zy;
+    vec2 uvY = ray.xz;
+    vec2 uvZ = ray.xy;
+
+    vec3 nebulaX = proceduralNebula(uvX * 1.5, emeraldBlend);
+    vec3 nebulaY = proceduralNebula(uvY * 1.5, emeraldBlend);
+    vec3 nebulaZ = proceduralNebula(uvZ * 1.5, emeraldBlend);
+
+    vec3 nebulae =
+          nebulaX * weights.x
+        + nebulaY * weights.y
+        + nebulaZ * weights.z;
+
+    vec2 starUV = ray.xy;
+
+    if(abs(ray.x) > 0.5)
+        starUV.x = ray.z;
+    else if(abs(ray.y) > 0.5)
+        starUV.y = ray.z;
+
+    vec3 stars = starField(starUV, emeraldBlend);
+
+    return vec4(nebulae + stars, 1.0);
+}
+
+// ============================================================================
+// ACCRETION DISK — ORIGINAL / EMERALD PALETTES
+// ============================================================================
+
+vec4 raymarchDisk(
+    vec3 ray,
+    vec3 zeroPos,
+    float emeraldBlend
 )
-{
-    float wave = circularWaveform(position);
-
-    float targetRadius =
-        _Size * OSCILLOSCOPE_RADIUS
-        + wave * _Size * OSCILLOSCOPE_AMPLITUDE;
-
-    float distanceToWave = abs(
-        radius - targetRadius
-    );
-
-    float lineWidth = _Size * OSCILLOSCOPE_WIDTH;
-
-    float core = 1.0 - smoothstep(
-        lineWidth * 0.30,
-        lineWidth,
-        distanceToWave
-    );
-
-    float halo = exp(
-        -distanceToWave / (lineWidth * 3.0)
-    );
-
-    float signalEnergy = 0.55 + abs(wave) * 0.45;
-
-    vec3 oscColor = mix(
-        vec3(0.08, 0.65, 1.0),
-        plasmaColor,
-        OSCILLOSCOPE_COLOR_MIX
-    );
-
-    vec3 coreColor = mix(
-        oscColor,
-        vec3(0.85, 0.96, 1.0),
-        0.72
-    );
-
-    vec3 emission =
-        coreColor * core * OSCILLOSCOPE_BRIGHTNESS;
-
-    emission += oscColor
-        * halo
-        * OSCILLOSCOPE_GLOW
-        * 0.65;
-
-    return emission * signalEnergy;
-}
-
-// ============================================================================
-// ACCRETION DISK
-// ============================================================================
-
-vec4 raymarchDisk(vec3 ray,vec3 zeroPos,float speed)
 {
     vec3 position = zeroPos;
 
     float lengthPos = length(position.xz);
 
     float dist = min(
-        1.,
-        lengthPos*(1./_Size)*0.5
-    )*_Size*0.4*(1./_Steps)/abs(ray.y);
+        1.0,
+        lengthPos * (1.0 / _Size) * 0.5
+    ) * _Size * 0.4 * (1.0 / _Steps) / abs(ray.y);
 
-    position += dist*_Steps*ray*0.5;
+    position += dist * _Steps * ray * 0.5;
 
     vec2 deltaPos;
 
-    deltaPos.x = -zeroPos.z*0.01+zeroPos.x;
-    deltaPos.y = zeroPos.x*0.01+zeroPos.z;
+    deltaPos.x = -zeroPos.z * 0.01 + zeroPos.x;
+    deltaPos.y = zeroPos.x * 0.01 + zeroPos.z;
 
-    deltaPos = normalize(deltaPos-zeroPos.xz);
+    deltaPos = normalize(deltaPos - zeroPos.xz);
 
-    float parallel = dot(ray.xz,deltaPos);
+    float parallel = dot(ray.xz, deltaPos);
+
     parallel /= sqrt(lengthPos);
     parallel *= 0.5;
 
-    float redShift = parallel+0.3;
+    float redShift = parallel + 0.3;
     redShift *= redShift;
-    redShift = clamp(redShift,0.,1.);
+    redShift = clamp(redShift, 0.0, 1.0);
 
     float disMix = clamp(
-        (lengthPos-_Size*2.)*(1./_Size)*0.24,
-        0.,1.
+        (lengthPos - _Size * 2.0) * (1.0 / _Size) * 0.24,
+        0.0,
+        1.0
     );
 
-    vec3 insideCol = mix(
+    // ORIGINAL HOT ACCRETION DISK
+
+    vec3 originalInsideCol = mix(
         vec3(1.0, 0.8, 0.0),
         vec3(0.5, 0.13, 0.02) * 0.2,
         disMix
     );
 
-    insideCol *= mix(
+    originalInsideCol *= mix(
         vec3(0.4, 0.2, 0.1),
         vec3(1.6, 2.4, 4.0),
         redShift
     );
 
-    float bassHeat = 1.0
-        + clamp(uBass, 0.0, 1.0) * BASS_DISK_HEAT;
+    originalInsideCol *= 1.25;
 
-    insideCol *= 1.25 * bassHeat;
+    // EMERALD ACCRETION DISK
+
+    vec3 emeraldInsideCol = mix(
+        vec3(0.12, 1.0, 0.32),
+        vec3(0.005, 0.10, 0.035),
+        disMix
+    );
+
+    emeraldInsideCol *= mix(
+        vec3(0.12, 0.45, 0.18),
+        vec3(0.65, 2.0, 1.45),
+        redShift
+    );
+
+    emeraldInsideCol *= 1.35;
+
+    // TRANSITION BETWEEN DISK PALETTES
+
+    vec3 insideCol = mix(
+        originalInsideCol,
+        emeraldInsideCol,
+        emeraldBlend
+    );
 
     redShift += 0.12;
     redShift *= redShift;
 
-    vec4 o = vec4(0.);
+    vec4 o = vec4(0.0);
 
-    for(float i=0.;i<_Steps;i++)
+    for(float i = 0.0; i < _Steps; i++)
     {
-        position -= dist*ray;
+        position -= dist * ray;
 
         float intensity = clamp(
-            1.-abs((i-0.8)*(1./_Steps)*2.),
-            0.,1.
+            1.0 - abs((i - 0.8) * (1.0 / _Steps) * 2.0),
+            0.0,
+            1.0
         );
 
         float lengthPos = length(position.xz);
-        float distMult = 1.;
+
+        float distMult = 1.0;
 
         distMult *= clamp(
-            (lengthPos-_Size*0.75)*(1./_Size)*1.5,
-            0.,1.
+            (lengthPos - _Size * 0.75) * (1.0 / _Size) * 1.5,
+            0.0,
+            1.0
         );
 
         distMult *= clamp(
-            (_Size*10.-lengthPos)*(1./_Size)*0.20,
-            0.,1.
+            (_Size * 10.0 - lengthPos) * (1.0 / _Size) * 0.20,
+            0.0,
+            1.0
         );
 
         distMult *= distMult;
 
         float u = lengthPos
-                + uTime*speed*0.3
-                + intensity*_Size*0.2;
+                + uTime * _Size * 0.3
+                + intensity * _Size * 0.2;
 
         vec2 xy;
 
-        float rot = mod(uTime*speed,8192.);
+        float rot = mod(uTime * _Speed, 8192.0);
 
-        xy.x = -position.z*sin(rot)+position.x*cos(rot);
-        xy.y = position.x*sin(rot)+position.z*cos(rot);
+        xy.x = -position.z * sin(rot) + position.x * cos(rot);
+        xy.y = position.x * sin(rot) + position.z * cos(rot);
 
-        float x = abs(xy.x/xy.y);
-        float angle = 0.02*atan(x);
+        float x = abs(xy.x / xy.y);
 
-        const float f = 70.;
+        float angle = 0.02 * atan(x);
+
+        const float f = 70.0;
 
         float noise = value(
-            vec2(angle,u*(1./_Size)*0.05),
+            vec2(angle, u * (1.0 / _Size) * 0.05),
             f
         );
 
-        noise = noise*0.66+0.33*value(
-            vec2(angle,u*(1./_Size)*0.05),
-            f*2.
-        );
+        noise = noise * 0.66
+              + 0.33 * value(
+                    vec2(angle, u * (1.0 / _Size) * 0.05),
+                    f * 2.0
+                );
 
-        float midNoise = value(
-            vec2(
-                angle*1.7 + uTime*0.025,
-                u*(1./_Size)*0.09
-            ),
-            f*1.5
-        );
-
-        noise += (midNoise-0.5)
-            * clamp(uMid,0.0,1.0)
-            * MID_TURBULENCE;
-
-        float fineNoise = value(
-            vec2(
-                angle*3.0 - uTime*0.06,
-                u*(1./_Size)*0.16
-            ),
-            f*3.0
-        );
-
-        noise += (fineNoise-0.5)
-            * clamp(uTreble,0.0,1.0)
-            * TREBLE_TURBULENCE;
-
-        noise = clamp(noise,0.0,1.0);
-
-        float extraWidth = noise*
-            (1.-clamp(i*(1./_Steps)*2.-1.,0.,1.));
+        float extraWidth = noise * 1.0 *
+            (1.0 - clamp(i * (1.0 / _Steps) * 2.0 - 1.0, 0.0, 1.0));
 
         float alpha = clamp(
-            noise*(intensity+extraWidth)*
-            ((1./_Size)*10.+0.01)*
-            dist*distMult,
-            0.,1.
+            noise * (intensity + extraWidth) *
+            ((1.0 / _Size) * 10.0 + 0.01) *
+            dist * distMult,
+            0.0,
+            1.0
         );
 
-        vec3 col = 2.*mix(
-            vec3(0.3,0.2,0.15)*insideCol,
+        vec3 col = 2.0 * mix(
+            vec3(0.3, 0.2, 0.15) * insideCol,
             insideCol,
-            min(1.,intensity*2.)
+            min(1.0, intensity * 2.0)
         );
 
         o = clamp(
             vec4(
-                col*alpha+o.rgb*(1.-alpha),
-                o.a*(1.-alpha)+alpha
+                col * alpha + o.rgb * (1.0 - alpha),
+                o.a * (1.0 - alpha) + alpha
             ),
-            vec4(0.),
-            vec4(1.)
+            vec4(0.0),
+            vec4(1.0)
         );
 
-        float oscRadius = length(position.xz);
+        lengthPos *= (1.0 / _Size);
 
-        float oscMask = smoothstep(
-            _Size * 2.5,
-            _Size * 3.5,
-            oscRadius
-        );
-
-        oscMask *= 1.0 - smoothstep(
-            _Size * 6.5,
-            _Size * 8.5,
-            oscRadius
-        );
-
-        vec3 oscEmission = gravitationalOscilloscope(
-            position,
-            oscRadius,
-            insideCol
-        );
-
-        o.rgb += oscEmission
-            * oscMask
-            * 0.20
-            * (0.65 + intensity * 0.35);
-
-        o.rgb = clamp(o.rgb,0.,1.);
-
-        lengthPos *= (1./_Size);
-
-        o.rgb += redShift*(intensity+0.5)*
-            (1./_Steps)*100.*distMult/
-            (lengthPos*lengthPos);
+        o.rgb += redShift * (intensity * 1.0 + 0.5)
+               * (1.0 / _Steps) * 100.0
+               * distMult / (lengthPos * lengthPos);
     }
 
-    o.rgb = clamp(o.rgb-0.005,0.,1.);
+    o.rgb = clamp(o.rgb - 0.005, 0.0, 1.0);
+
+    // VOICE REACTIVITY
+
+    float voice = clamp(uVoicePeak, 0.0, 1.0);
+
+    float voiceBrightness = 1.0
+                          + voice * DISK_VOICE_BRIGHTNESS;
+
+    o.rgb *= voiceBrightness;
 
     return o;
 }
 
 // ============================================================================
-// MAIN
+// CAMERA ROTATION — ORIGINAL
 // ============================================================================
 
-void main()
+void Rotate(inout vec3 vector, vec2 angle)
 {
-    float bass = clamp(uBass,0.,1.);
-    float mid = clamp(uMid,0.,1.);
-    float treble = clamp(uTreble,0.,1.);
+    vector.yz = cos(angle.y) * vector.yz
+              + sin(angle.y) * vec2(-1.0, 1.0) * vector.zy;
 
-    float kick = clamp(uKickPeak,0.,1.);
-    float snare = clamp(uSnarePeak,0.,1.);
-    float voice = clamp(uVoicePeak,0.,1.);
+    vector.xz = cos(angle.x) * vector.xz
+              + sin(angle.x) * vec2(-1.0, 1.0) * vector.zx;
+}
 
-    float speed = BASE_SPEED;
+// ============================================================================
+// MAIN RENDER
+// ============================================================================
 
-    float glowBoost = 1.0
-        + bass * BASS_DISK_GLOW
-        + kick * 0.15
-        + snare * 0.12;
+void mainImage(out vec4 colOut, in vec2 fragCoord)
+{
+    colOut = vec4(0.0);
 
-    // FIGURE EIGHT CAMERA
+    // ========================================================================
+    // EVENT PROGRESSION
+    // ========================================================================
 
-    float cameraPhase = uTime * CAMERA_EIGHT_SPEED;
+    float eventValue = max(uEvent, 0.0);
 
-    float sinPhase = sin(cameraPhase);
-    float cosPhase = cos(cameraPhase);
+    float eventNumber = floor(eventValue);
+    float eventProgress = fract(eventValue);
 
-    float cameraDistance = CAMERA_DISTANCE * cosPhase;
+    // ========================================================================
+    // CONTINUOUS CAMERA TRAVEL
+    // ========================================================================
 
-    float orbitX = CAMERA_EIGHT_RADIUS
-        * sinPhase
-        * cosPhase;
+    float travelCycle = mod(eventValue, 2.0);
 
-    float orbitY = CAMERA_EIGHT_RADIUS
-        * CAMERA_EIGHT_VERTICAL_SCALE
-        * sin(2.0 * cameraPhase)
-        * cosPhase;
+    float travelPhase = 1.0 - abs(travelCycle - 1.0);
 
-    vec3 cameraPos = vec3(
-        orbitX,
-        CAMERA_HEIGHT + orbitY,
-        cameraDistance
-    );
-
-    // CAMERA ALWAYS LOOKS AT THE BLACK HOLE
-
-    vec3 blackHolePosition = vec3(0.2, 0.2, 0.0);
-
-    vec3 cameraForward = normalize(
-        blackHolePosition - cameraPos
-    );
-
-    vec3 worldUp = vec3(0.0, 1.0, 0.0);
-
-    vec3 cameraRight = normalize(
-        cross(cameraForward, worldUp)
-    );
-
-    vec3 cameraUp = normalize(
-        cross(cameraRight, cameraForward)
+    float cameraZ = mix(
+        CAMERA_TRAVEL_START_Z,
+        CAMERA_TRAVEL_END_Z,
+        travelPhase
     );
 
     // ========================================================================
-    // CONTINUOUS CAMERA ROLL
+    // UNIVERSE SELECTION — FOUR ALTERNATING UNIVERSES
     // ========================================================================
 
-    float sceneTiltZ = uTime * CAMERA_ROLL_SPEED;
+    // 0 = Original
+    // 1 = Original inverted
+    // 2 = Emerald
+    // 3 = Emerald inverted
 
-    float tiltCos = cos(sceneTiltZ);
-    float tiltSin = sin(sceneTiltZ);
+    float sourceIndex = mod(eventNumber, 4.0);
+    float targetIndex = mod(eventNumber + 1.0, 4.0);
 
-    vec3 tiltedRight =
-        cameraRight * tiltCos
-        - cameraUp * tiltSin;
-
-    vec3 tiltedUp =
-        cameraRight * tiltSin
-        + cameraUp * tiltCos;
-
-    vec3 tiltedForward = cameraForward;
-
-    // ========================================================================
-    // REALITY CROSSING DETECTION
-    // ========================================================================
-
-    float realityInversion = smoothstep(
-        -REALITY_TRANSITION_WIDTH,
-         REALITY_TRANSITION_WIDTH,
-        -cosPhase
+    float transition = smoothstep(
+        0.40,
+        0.60,
+        eventProgress
     );
 
-    // SCREEN COORDINATES
+    // Determine whether each universe uses the emerald palette.
 
-    vec2 fragCoord = vUv*uResolution;
+    float sourceEmerald = step(1.5, sourceIndex);
+    float targetEmerald = step(1.5, targetIndex);
 
-    vec4 colOut = vec4(0.);
+    float emeraldBlend = mix(
+        sourceEmerald,
+        targetEmerald,
+        transition
+    );
 
-    for(int j=0;j<AA;j++)
-    for(int i=0;i<AA;i++)
+    // Determine whether each universe is inverted.
+
+    float sourceInverted = mod(sourceIndex, 2.0);
+    float targetInverted = mod(targetIndex, 2.0);
+
+    float invertedBlend = mix(
+        sourceInverted,
+        targetInverted,
+        transition
+    );
+
+    // ========================================================================
+    // AUDIO REACTIVITY
+    // ========================================================================
+
+    float kickAmount = clamp(uKickPeak, 0.0, 1.0);
+    float snareAmount = clamp(uSnarePeak, 0.0, 1.0);
+
+    float scaleX = 1.0 + kickAmount * KICK_WIDTH_STRENGTH;
+    float scaleY = 1.0 + snareAmount * SNARE_HEIGHT_STRENGTH;
+
+    vec2 blackHoleScale = vec2(scaleX, scaleY);
+
+    // ========================================================================
+    // FRAGMENT COORDINATES
+    // ========================================================================
+
+    vec2 fragCoordRot;
+
+    fragCoordRot.x = fragCoord.x * 0.985 + fragCoord.y * 0.174;
+    fragCoordRot.y = fragCoord.y * 0.985 - fragCoord.x * 0.174;
+
+    fragCoordRot += vec2(-0.06, 0.12) * uResolution.xy;
+
+    for(int j = 0; j < AA; j++)
+    for(int i = 0; i < AA; i++)
     {
-        vec2 screenCoord =
-            (fragCoord-uResolution.xy*0.5
-            +vec2(i,j)/float(AA))/uResolution.x;
+        // ====================================================================
+        // SCREEN COORDINATES
+        // ====================================================================
 
-        vec3 ray = normalize(
-            tiltedForward
-            + screenCoord.x * tiltedRight
-            + screenCoord.y * tiltedUp
+        vec2 screenCoord = (
+            fragCoordRot - uResolution.xy * 0.5
+            + vec2(float(i), float(j)) / float(AA)
+        ) / uResolution.x;
+
+        // ====================================================================
+        // CAMERA POSITION
+        // ====================================================================
+
+        vec3 pos = vec3(
+            0.0,
+            0.05 + CAMERA_CROSSING_OFFSET_Y,
+            cameraZ
         );
 
-        vec3 pos = cameraPos;
+/*        float angleY = BLACK_HOLE_ANGLE_Y_RANGE *
+                    cos(uTime * BLACK_HOLE_ANGLE_Y_SPEED);
 
-        vec4 col = vec4(0.);
-        vec4 glow = vec4(0.);
-        vec4 outCol = vec4(100.);
+        angleY *= (mod(floor(uEvent + 0.5), 2.0) > 0.5) ? -1.0 : 1.0;*/
 
+        vec2 angle = vec2(uTime * 0.1, BLACK_HOLE_ANGLE_Y_RANGE);
+
+        Rotate(pos, angle);
+
+        // --------------------------------------------------------------------
+        // SUBTLE CAMERA ORBIT — XZ
+        // --------------------------------------------------------------------
+
+        float orbitAngle = uTime * CAMERA_ORBIT_SPEED;
+
+        pos.x += sin(orbitAngle) * CAMERA_ORBIT_RADIUS;
+        pos.z += (cos(orbitAngle) - 1.0) * CAMERA_ORBIT_RADIUS;
+
+        // ====================================================================
+        // CAMERA LOOK AT — ALWAYS AIM AT THE BLACK HOLE
+        // ====================================================================
+
+        vec3 forward = normalize(-pos);
+
+        vec3 cameraUp = vec3(0.0, 1.0, 0.0);
+
+        Rotate(cameraUp, angle);
+
+        vec3 right = normalize(cross(forward, cameraUp));
+
+        vec3 up = normalize(cross(right, forward));
+
+        // ====================================================================
+        // CAMERA RAY — SAME ORIENTATION ON BOTH SIDES
+        // ====================================================================
+
+        vec3 ray = normalize(
+            forward
+            + right * screenCoord.x
+            + up * screenCoord.y
+        );
+
+        // ====================================================================
+        // AUDIO DEFORMATION
+        // ====================================================================
+
+        pos.xy /= blackHoleScale;
+        ray.xy /= blackHoleScale;
+        ray = normalize(ray);
+
+        // ====================================================================
+        // RENDER BUFFERS
+        // ====================================================================
+
+        vec4 col = vec4(0.0);
+        vec4 glow = vec4(0.0);
+        vec4 outCol = vec4(100.0);
+
+        // ====================================================================
+        // GRAVITATIONAL GLOW — ORIGINAL / EMERALD
+        // ====================================================================
+
+        vec3 originalGlowColor = vec3(1.2, 1.1, 1.0);
+        vec3 emeraldGlowColor  = vec3(0.65, 1.2, 0.85);
+
+        vec3 universeGlowColor = mix(
+            originalGlowColor,
+            emeraldGlowColor,
+            emeraldBlend
+        );
+
+        // ====================================================================
         // GRAVITATIONAL RAYMARCHING
+        // ====================================================================
 
-        for(int disks=0;disks<20;disks++)
+        for(int disks = 0; disks < 20; disks++)
         {
-            for(int h=0;h<6;h++)
+            for(int h = 0; h < 6; h++)
             {
-                float dotpos = max(dot(pos,pos),0.000001);
+                float dotpos = dot(pos, pos);
 
                 float invDist = inversesqrt(dotpos);
-                float centDist = dotpos*invDist;
 
-                float stepDist = 0.92*abs(pos.y/ray.y);
+                float centDist = dotpos * invDist;
 
-                float farLimit = centDist*0.5;
+                float stepDist = 0.92 * abs(pos.y / ray.y);
 
-                float closeLimit = centDist*0.1
-                    +0.05*centDist*centDist*(1./_Size);
+                float farLimit = centDist * 0.5;
+
+                float closeLimit =
+                    centDist * 0.1
+                    + 0.05 * centDist * centDist * (1.0 / _Size);
 
                 stepDist = min(
                     stepDist,
-                    min(farLimit,closeLimit)
+                    min(farLimit, closeLimit)
                 );
 
-                float invDistSqr = invDist*invDist;
+                float invDistSqr = invDist * invDist;
 
-                // KICK GRAVITATIONAL LENSING
-
-                float lensFalloff = exp(
-                    -centDist*KICK_LENS_FALLOFF
-                );
-
-                float wavePhase =
-                    centDist*KICK_WAVE_FREQUENCY
-                    -uTime*KICK_WAVE_SPEED;
-
-                float wavePattern = sin(wavePhase);
-
-                float waveEnvelope = exp(
-                    -abs(wavePattern)*KICK_WAVE_WIDTH
-                );
-
-                float gravitationalWave =
-                    wavePattern*
-                    waveEnvelope*
-                    KICK_WAVE_AMPLITUDE;
-
-                float kickLens = 1.0+
-                    kick*
-                    KICK_LENS_STRENGTH*
-                    lensFalloff*
-                    (1.0+gravitationalWave);
-
-                // SNARE GRAVITATIONAL SHOCKWAVES
-
-                float snarePhase =
-                    centDist*SNARE_SHOCK_FREQUENCY
-                    -uTime*SNARE_SHOCK_SPEED;
-
-                float snarePattern = sin(snarePhase);
-
-                float snareEnvelope = exp(
-                    -abs(snarePattern)*SNARE_SHOCK_WIDTH
-                );
-
-                float snareShock =
-                    snare*
-                    snareEnvelope*
-                    SNARE_SHOCK_STRENGTH;
-
-                float snareLens = 1.0
-                    + snareShock*SNARE_LENS_STRENGTH;
-
-                // GRAVITATIONAL BENDING
-
-                float bendForce = stepDist*
-                    invDistSqr*_Size*0.625;
-
-                bendForce *= kickLens*snareLens;
+                float bendForce =
+                    stepDist * invDistSqr * _Size * 0.625;
 
                 ray = normalize(
-                    ray-(bendForce*invDist)*pos
+                    ray - (bendForce * invDist) * pos
                 );
 
-                pos += stepDist*ray;
+                pos += stepDist * ray;
 
-                // GRAVITATIONAL GLOW
-
-                glow += vec4(1.2,1.1,1.,1.)*
-                    (0.01*glowBoost*stepDist*
-                    invDistSqr*invDistSqr*
-                    clamp(centDist*2.-1.2,0.,1.));
-
-                // VOICE - INTERNAL BLACK HOLE FLASHES
-
-                vec3 voiceEmission = blackHoleVoiceFlashes(
-                    pos,
-                    voice
-                );
-
-                glow.rgb += voiceEmission
-                    * stepDist
-                    * 0.35;
+                glow += vec4(universeGlowColor, 1.0) *
+                    (
+                        0.01 * stepDist
+                        * invDistSqr
+                        * invDistSqr
+                        * clamp(centDist * 2.0 - 1.2, 0.0, 1.0)
+                    );
             }
 
             float dist2 = length(pos);
 
-            if(dist2<_Size*0.1)
+            // Ray absorbed by the black hole.
+
+            if(dist2 < _Size * 0.1)
             {
                 outCol = vec4(
-                    col.rgb*col.a+glow.rgb*(1.-col.a),
-                    1.
+                    col.rgb * col.a
+                    + glow.rgb * (1.0 - col.a),
+                    1.0
                 );
 
                 break;
             }
-            else if(dist2>_Size*1000.)
+
+            // Ray escaped the black hole.
+
+            else if(dist2 > _Size * 1000.0)
             {
-                vec4 bg = background(ray);
+                vec3 backgroundRay = normalize(
+                    vec3(
+                        ray.x * scaleX,
+                        ray.y * scaleY,
+                        ray.z
+                    )
+                );
+
+                vec4 bg = background(
+                    backgroundRay,
+                    emeraldBlend
+                );
 
                 outCol = vec4(
-                    col.rgb*col.a+
-                    bg.rgb*(1.-col.a)+
-                    glow.rgb*(1.-col.a),
-                    1.
+                    col.rgb * col.a
+                    + bg.rgb * (1.0 - col.a)
+                    + glow.rgb * (1.0 - col.a),
+                    1.0
                 );
 
                 break;
             }
-            else if(abs(pos.y)<=_Size*0.002)
+
+            // Ray intersects the accretion disk.
+
+            else if(abs(pos.y) <= _Size * 0.002)
             {
                 vec4 diskCol = raymarchDisk(
                     ray,
                     pos,
-                    speed
+                    emeraldBlend
                 );
 
-                pos.y = 0.;
+                pos.y = 0.0;
 
-                pos += abs(_Size*0.001/ray.y)*ray;
+                pos += abs(_Size * 0.001 / ray.y) * ray;
 
                 col = vec4(
-                    diskCol.rgb*(1.-col.a)+col.rgb,
-                    col.a+diskCol.a*(1.-col.a)
+                    diskCol.rgb * (1.0 - col.a) + col.rgb,
+                    col.a + diskCol.a * (1.0 - col.a)
                 );
             }
         }
 
-        // FINAL COLOR
-
-        if(outCol.r==100.)
+        if(outCol.r == 100.0)
         {
             outCol = vec4(
-                col.rgb+glow.rgb*(col.a+glow.a),
-                1.
+                col.rgb + glow.rgb * (col.a + glow.a),
+                1.0
             );
         }
 
         col = outCol;
 
-        // ORIGINAL COLOR PROCESSING
+        // ====================================================================
+        // GAMMA CORRECTION
+        // ====================================================================
 
-        col.rgb = pow(col.rgb,vec3(0.6));
+        col.rgb = pow(
+            max(col.rgb, 0.0),
+            vec3(0.6)
+        );
 
         // ====================================================================
-        // REALITY INVERSION - COMPLETE IMAGE
+        // UNIVERSE 2 / 4 — FULL COLOR INVERSION
         // ====================================================================
+
+        // Inversion happens AFTER the complete render.
+        // This preserves disk composition, gravitational glow,
+        // black hole silhouette and background rendering.
 
         vec3 invertedColor = vec3(1.0) - clamp(
             col.rgb,
-            vec3(0.0),
-            vec3(1.0)
+            0.0,
+            1.0
         );
 
         col.rgb = mix(
             col.rgb,
             invertedColor,
-            realityInversion
+            invertedBlend
         );
 
-        colOut += col/float(AA*AA);
+        colOut += col / float(AA * AA);
     }
+}
 
-    gl_FragColor = vec4(colOut.rgb,1.0);
+// ============================================================================
+// BUBAudio ENTRY POINT
+// ============================================================================
+
+void main()
+{
+    mainImage(gl_FragColor, gl_FragCoord.xy);
 }

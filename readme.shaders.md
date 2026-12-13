@@ -8,6 +8,9 @@ uniform float uTime;
 uniform vec2 uResolution;
 // ANALIZADOR
 uniform float uVolume;
+uniform float uBPM;
+uniform float uBeatPhase;
+uniform float uEvent;
 
 uniform float uBass;
 uniform float uMid;
@@ -56,6 +59,29 @@ uniform float uMouseButton5;
 | `vUv` | Coordenadas UV interpoladas desde el vertex shader. En el quad a pantalla completa, `x` e `y` recorren normalmente el intervalo `[0, 1]`. Se usa para situar y calcular los efectos en pantalla. |
 | `uTime` | Tiempo en segundos proporcionado por `requestAnimationFrame`. Avanza mientras se renderiza; no se reinicia al cambiar de canción o de shader. Úsalo para animaciones como `sin(uTime)`. |
 | `uResolution` | Resolución del renderer en píxeles: `x` es el ancho e `y` el alto. Es útil para corregir la relación de aspecto o calcular tamaños de píxel. |
+
+## BPM y eventos musicales
+
+| Variable | Descripción |
+|----------|-------------|
+| `uBPM` | BPM estimados de la pista. Vale `0.0` mientras se calcula el análisis o si no se pudo estimar un tempo. |
+| `uBeatPhase` | Fase del beat en `[0, 1)`, calculada desde la posición de reproducción. |
+| `uEvent` | Índice continuo de la secuencia de eventos estructurales. Entre el evento `i` y el siguiente, recorre `[i, i + 1]`; antes del primero vale `0`. |
+
+`uEvent` se calcula en JavaScript usando el tiempo de reproducción y los
+eventos del worker. Así los shaders no necesitan recibir arrays ni recorrer
+una lista: `floor(uEvent)` identifica el tramo/evento y `fract(uEvent)` indica
+el progreso hasta el siguiente. El progreso del último evento se interpola
+hasta el final de la pista. Al pausar se congela y al buscar se actualiza con
+la nueva posición.
+
+```glsl
+float eventIndex = floor(uEvent);
+float eventProgress = fract(uEvent);
+```
+
+`uBPM` ya se actualizaba desde el visualizador; se incluye aquí para que los
+shaders que lo necesiten puedan declararlo y usarlo.
 
 ## Niveles de audio
 

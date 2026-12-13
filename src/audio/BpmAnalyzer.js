@@ -16,7 +16,8 @@
  * porque OfflineAudioContext no está disponible en todos los entornos de
  * worker. El worker recibe los datos PCM mono y la frecuencia de muestreo
  * (transferidos para evitar copias) y devuelve el BPM estimado, la confianza
- * y el intervalo de beat, junto con la tonalidad (key, mode, keyConfidence).
+ * y el intervalo de beat, junto con una curva de intensidad y eventos
+ * estructurales destacados.
  *
  * Las respuestas obsoletas (de una carga anterior) se ignoran mediante un
  * identificador de petición.
@@ -40,7 +41,13 @@ export default class BpmAnalyzer {
      * Inicia el análisis de un archivo de audio.
      *
      * @param {Uint8Array} data Bytes del archivo de audio.
-     * @param {(result: { bpm: number, confidence: number, interval: number, key: string|null, mode: string|null, keyConfidence: number }) => void} onResult
+     * @param {(result: {
+     *   bpm: number,
+     *   confidence: number,
+     *   interval: number,
+     *   intensityCurve: Array<{ time: number, intensity: number }>,
+     *   events: Array<{ time: number, score: number }>
+     * }) => void} onResult
      *        Callback invocado cuando el worker devuelve el resultado.
      * @param {(err: unknown) => void} [onError]
      *        Callback invocado si la decodificación o el worker fallan.
@@ -63,9 +70,18 @@ export default class BpmAnalyzer {
         this.#worker.onmessage = (event) => {
             if (requestId !== this.#requestId) return;
 
-            const { type, bpm, confidence, interval, key, mode, keyConfidence, message } = event.data;
+            const {
+                type,
+                bpm,
+                confidence,
+                interval,
+                intensityCurve,
+                events,
+                message
+            } = event.data;
             if (type === "bpm") {
-                onResult({ bpm, confidence, interval, key, mode, keyConfidence });
+                console.log("BPM Worker result:", event.data);
+                onResult({ bpm, confidence, interval, intensityCurve, events });
             } else if (type === "error") {
                 if (onError) onError(new Error(message));
             }

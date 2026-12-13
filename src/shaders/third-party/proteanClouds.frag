@@ -1,3 +1,4 @@
+
 /*
  * Protean Clouds — Bubaudio Audio Reactive Edition
  * Original shader: https://www.shadertoy.com/view/3l23Rh
@@ -6,14 +7,9 @@
  * Adapted by: Bubaudio
  *
  * FEATURES
- * - Original fully procedural 3D animated volumetric clouds.
- * - BassPeak-reactive density and volume expansion.
- * - KickPeak-responsive lighting / fog surge.
- * - MidPeak-responsive color modulation.
- * - TreblePeak-responsive structural turbulence.
- * - SnarePeak geometric shimmer (color flash).
- * - VoicePeak ambient illumination.
- * - Peak-only audio reactivity.
+ * - Original procedural 3D animated volumetric clouds.
+ * - Configurable audio reactivity through macros.
+ * - All audio reactivity reduced by 33%.
  */
 
 precision highp float;
@@ -30,6 +26,50 @@ uniform float uTreblePeak;
 uniform float uKickPeak;
 uniform float uSnarePeak;
 uniform float uVoicePeak;
+
+// ============================================================================
+// AUDIO REACTIVITY CONTROL
+// ============================================================================
+
+// GLOBAL
+#define REACTIVITY_MASTER       0.67
+
+// BASS PEAK
+#define BASS_INTENSITY          1.00
+#define BASS_GEOMETRY           0.45
+#define BASS_DENSITY            0.35
+#define BASS_LIGHT              0.00
+
+// KICK PEAK
+#define KICK_INTENSITY          1.00
+#define KICK_GEOMETRY           0.70
+#define KICK_LIGHT              0.90
+#define KICK_FOG                0.35
+
+// MID PEAK
+#define MID_INTENSITY           1.00
+#define MID_COLOR               1.40
+#define MID_HUE_SHIFT           0.35
+
+// TREBLE PEAK
+#define TREBLE_INTENSITY        1.00
+#define TREBLE_GEOMETRY         0.18
+#define TREBLE_ROTATION         0.08
+#define TREBLE_RAY_STEP         0.25
+
+// SNARE PEAK
+#define SNARE_INTENSITY         1.00
+#define SNARE_SHIMMER           1.00
+#define SNARE_COLOR             1.00
+
+// VOICE PEAK
+#define VOICE_INTENSITY         1.00
+#define VOICE_LIGHT             0.50
+#define VOICE_FOG               0.15
+
+// ============================================================================
+// ORIGINAL SHADER
+// ============================================================================
 
 mat2 rot(float a) {
     float c = cos(a), s = sin(a);
@@ -52,7 +92,7 @@ float linstep(float mn, float mx, float x) {
 
 float prm1 = 0.0;
 
-// Audio-reactive globals (set in main)
+// Audio-reactive globals
 float gBass = 0.0;
 float gMid = 0.0;
 float gTreble = 0.0;
@@ -73,7 +113,11 @@ vec2 map(vec3 p) {
     p2.xy -= disp(p.z).xy;
 
     p.xy *= rot(
-        sin(p.z + uTime) * (0.1 + prm1 * 0.05 + gTreble * 0.08)
+        sin(p.z + uTime) * (
+            0.1
+            + prm1 * 0.05
+            + gTreble * TREBLE_ROTATION
+        )
         + uTime * 0.09
     );
 
@@ -84,7 +128,10 @@ vec2 map(vec3 p) {
 
     float z = 1.0;
     float trk = 1.0;
-    float dspAmp = 0.1 + prm1 * 0.2 + gTreble * 0.18;
+
+    float dspAmp = 0.1
+        + prm1 * 0.2
+        + gTreble * TREBLE_GEOMETRY;
 
     for (int i = 0; i < 5; i++) {
         p += sin(
@@ -99,12 +146,18 @@ vec2 map(vec3 p) {
         p = p * m3;
     }
 
-    d = abs(d + prm1 * 3.0 + gKick * 0.7) + prm1 * 0.3 - 2.5;
+    d = abs(
+        d + prm1 * 3.0
+        + gKick * KICK_GEOMETRY
+    ) + prm1 * 0.3 - 2.5;
 
     // Bass expands the volume core
-    d -= gBass * 0.45;
+    d -= gBass * BASS_GEOMETRY;
 
-    return vec2(d + cl * 0.2 + 0.25 + gBass * 0.15, cl);
+    return vec2(
+        d + cl * 0.2 + 0.25 + gBass * BASS_DENSITY,
+        cl
+    );
 }
 
 vec4 render(vec3 ro, vec3 rd, float time) {
@@ -127,7 +180,9 @@ vec4 render(vec3 ro, vec3 rd, float time) {
 
         vec2 mpv = map(pos);
 
-        float den = clamp(mpv.x - 0.3, 0.0, 1.0) * (1.12 + gBass * 0.35);
+        float den = clamp(mpv.x - 0.3, 0.0, 1.0)
+            * (1.12 + gBass * BASS_DENSITY);
+
         float dn = clamp(mpv.x + 2.0, 0.0, 3.0);
 
         vec4 col = vec4(0.0);
@@ -139,14 +194,19 @@ vec4 render(vec3 ro, vec3 rd, float time) {
                     + mpv.y * 0.1
                     + sin(pos.z * 0.4) * 0.5
                     + 1.8
-                    + gMid * 1.4
+                    + gMid * MID_COLOR
                 ) * 0.5 + 0.5,
                 0.08
             );
 
             col *= den * den * den;
 
-            col.rgb *= linstep(4.0, -2.5, mpv.x) * (2.3 + gKick * 0.9 + gVoice * 0.5);
+            col.rgb *= linstep(4.0, -2.5, mpv.x)
+                * (
+                    2.3
+                    + gKick * KICK_LIGHT
+                    + gVoice * VOICE_LIGHT
+                );
 
             float dif = clamp(
                 (den - map(pos + 0.8).x) / 9.0,
@@ -163,11 +223,16 @@ vec4 render(vec3 ro, vec3 rd, float time) {
             col.xyz *= den * (
                 vec3(0.005, 0.045, 0.075)
                 + 1.5 * vec3(0.033, 0.07, 0.03) * dif
-                + vec3(0.05, 0.03, 0.05) * gSnare
+                + vec3(0.05, 0.03, 0.05)
+                    * gSnare * SNARE_COLOR
             );
         }
 
-        float fogC = exp(t * 0.2 - 2.2 + gKick * 0.35 + gVoice * 0.15);
+        float fogC = exp(
+            t * 0.2 - 2.2
+            + gKick * KICK_FOG
+            + gVoice * VOICE_FOG
+        );
 
         col.rgba += vec4(0.06, 0.11, 0.11, 0.1)
             * clamp(fogC - fogT, 0.0, 1.0);
@@ -176,7 +241,11 @@ vec4 render(vec3 ro, vec3 rd, float time) {
 
         rez += col * (1.0 - rez.a);
 
-        t += clamp(0.5 - dn * dn * 0.05, 0.09, 0.3) * (1.0 + gTreble * 0.25);
+        t += clamp(
+            0.5 - dn * dn * 0.05,
+            0.09,
+            0.3
+        ) * (1.0 + gTreble * TREBLE_RAY_STEP);
     }
 
     return clamp(rez, 0.0, 1.0);
@@ -218,12 +287,31 @@ void main() {
 
     float time = uTime * 3.0;
 
-    gBass = clamp(uBassPeak, 0.0, 1.0);
-    gMid = clamp(uMidPeak, 0.0, 1.0);
-    gTreble = clamp(uTreblePeak, 0.0, 1.0);
-    gKick = clamp(uKickPeak, 0.0, 1.0);
-    gSnare = clamp(uSnarePeak, 0.0, 1.0);
-    gVoice = clamp(uVoicePeak, 0.0, 1.0);
+    // ========================================================================
+    // AUDIO REACTIVITY
+    // ========================================================================
+
+    gBass = clamp(uBassPeak, 0.0, 1.0)
+        * BASS_INTENSITY * REACTIVITY_MASTER;
+
+    gMid = clamp(uMidPeak, 0.0, 1.0)
+        * MID_INTENSITY * REACTIVITY_MASTER;
+
+    gTreble = clamp(uTreblePeak, 0.0, 1.0)
+        * TREBLE_INTENSITY * REACTIVITY_MASTER;
+
+    gKick = clamp(uKickPeak, 0.0, 1.0)
+        * KICK_INTENSITY * REACTIVITY_MASTER;
+
+    gSnare = clamp(uSnarePeak, 0.0, 1.0)
+        * SNARE_INTENSITY * REACTIVITY_MASTER;
+
+    gVoice = clamp(uVoicePeak, 0.0, 1.0)
+        * VOICE_INTENSITY * REACTIVITY_MASTER;
+
+    // ========================================================================
+    // CAMERA
+    // ========================================================================
 
     vec3 ro = vec3(0.0, 0.0, time);
 
@@ -233,7 +321,7 @@ void main() {
         0.0
     );
 
-    float dspAmp = 0.85 + gTreble * 0.2;
+    float dspAmp = 0.85 + gTreble * TREBLE_GEOMETRY;
 
     ro.xy += disp(ro.z) * dspAmp;
 
@@ -268,6 +356,10 @@ void main() {
         sin(uTime * 0.3)
     );
 
+    // ========================================================================
+    // RENDER
+    // ========================================================================
+
     vec4 scn = render(ro, rd, time);
 
     vec3 col = scn.rgb;
@@ -278,14 +370,19 @@ void main() {
         clamp(1.0 - prm1, 0.05, 1.0)
     );
 
-    // MidPeak shifts the palette / hue balance
-    col = mix(col, col.bgr, gMid * 0.35);
+    // MidPeak shifts palette
+    col = mix(
+        col,
+        col.bgr,
+        gMid * MID_HUE_SHIFT
+    );
 
-    // SnarePeak adds a brief shimmer
-    col += vec3(0.12, 0.10, 0.14) * gSnare;
+    // SnarePeak shimmer
+    col += vec3(0.12, 0.10, 0.14)
+        * gSnare * SNARE_SHIMMER;
 
-    // KickPeak pushes overall brightness
-    col *= 1.0 + gKick * 0.35;
+    // KickPeak brightness
+    col *= 1.0 + gKick * KICK_LIGHT * 0.35;
 
     col = pow(col, vec3(0.55, 0.65, 0.6))
         * vec3(1.0, 0.97, 0.9);

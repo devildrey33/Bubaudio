@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import ContextMenu from "./ContextMenu.js";
+import SongTimeControl from "./SongTimeControl.js";
 
 export default class PlayerControls {
 
@@ -37,10 +38,8 @@ export default class PlayerControls {
     // CONTROLES DE PROGRESO
     //--------------------------------------------------------------------------
 
-    #progressBar;
     #volumeBar;
-    #currentTime;
-    #totalTime;
+    #songTimeControl;
 
 
 
@@ -68,6 +67,7 @@ export default class PlayerControls {
         this.#onOpenEqualizer = onOpenEqualizer;
 
         this.#cacheDom();
+        this.#songTimeControl = new SongTimeControl(this.#player);
         this.#repeatMenu = new ContextMenu();
         this.#volumeBar.value = this.#settings.volume * 100;
         this.#player.setVolume(this.#settings.volume);
@@ -94,10 +94,7 @@ export default class PlayerControls {
         this.#btnShuffle = document.getElementById("btn-shuffle");
         this.#btnRepeat = document.getElementById("btn-repeat");
 
-        this.#progressBar = document.getElementById("progress-bar");
         this.#volumeBar = document.getElementById("volume-bar");
-        this.#currentTime = document.getElementById("current-time");
-        this.#totalTime = document.getElementById("total-time");
 
     }
 
@@ -139,7 +136,6 @@ export default class PlayerControls {
             );
         });
 
-        this.#progressBar.addEventListener("input", () => this.#onSeek());
         this.#volumeBar.addEventListener("input", () => this.#onVolume());
 
         this.#btnOptions.addEventListener(
@@ -180,8 +176,7 @@ export default class PlayerControls {
     #onStop() {
 
         this.#player.stop();
-
-        this.#progressBar.value = 0;
+        this.#songTimeControl.cancelSeek();
 
         this.#updatePlayButton();
     }
@@ -518,23 +513,6 @@ export default class PlayerControls {
 
 
     /**
-     * Cambia la posición de reproducción.
-     */
-    #onSeek() {
-
-        const duration = this.#player.duration;
-
-        if (duration <= 0) {
-            return;
-        }
-
-        const position = duration * (this.#progressBar.value / 100);
-
-        this.#player.seek(position);
-    }
-
-
-    /**
      * Modifica el volumen.
      */
     #onVolume() {
@@ -574,46 +552,11 @@ export default class PlayerControls {
 
 
     /**
-     * Convierte segundos a mm:ss.
-     *
-     * @param {Number} seconds
-     * @returns {String}
-     */
-    #formatTime(seconds) {
-
-        if (Number.isNaN(seconds)) {
-            return "00:00";
-        }
-
-        const minutes = Math.floor(seconds / 60);
-        const secs = Math.floor(seconds % 60);
-
-        return (
-            String(minutes).padStart(2, "0") +
-            ":" +
-            String(secs).padStart(2, "0")
-        );
-    }
-
-
-    /**
      * Actualiza continuamente la interfaz.
      */
     #update() {
 
-        const current = this.#player.currentTime;
-        const duration = this.#player.duration;
-
-        if (duration > 0) {
-            this.#progressBar.value =
-                (current / duration) * 100;
-        }
-
-        this.#currentTime.textContent =
-            this.#formatTime(current);
-
-        this.#totalTime.textContent =
-            this.#formatTime(duration);
+        this.#songTimeControl.update();
 
         this.#updatePlayButton();
         this.#updateNavigationButtons();
