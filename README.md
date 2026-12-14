@@ -13,7 +13,7 @@ Estoy utilizando herramientas de inteligencia artificial (IA) como apoyo para de
 ## Descarga
 
 Puedes descargar el instalador de Bubaudio en formato zip, el cual incluye un modulo de instalación <b>M</b>icro<b>S</b>oft <b>I</b>nstaller
-- [Bubaudio 0.8.1 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/RC/Bubaudio_0.8.1_x64_en-US.zip)
+- [Bubaudio 0.8.3 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/v0.8.3/Bubaudio_0.8.3_x64-setup.exe)
 
 ![Bubaudio1](docs/Bubaudio.png)
 
@@ -119,14 +119,12 @@ Implementado:
 - [x] Archivos Flac (con disco completo) + Cue con descripciones de pista funcionales, se crea una cancion virtual
 - [x] Adaptar licencia para usar shaders de shadertoy y hacerlos reactivos
   - [x] Añadir campos al panel de los shaders : autor, url, licencia
+- [x] Actualizaciones automáticas
 
 
 
 
 En desarrollo (TODO) : 
-###PRIORIDAD ALTA Pero mucho cuidado
-- [x] Actualizaciones automáticas (la clave privada se guarda fuera del repositorio)
-
 
 ###PRIORIDAD ALTA pero necesito entrenamiento
 - [ ] Visualizador de escenas complejas Threejs (Hasta que no termine el cursillo de TLS de Bruno simon mejor ni pensar en esto)
