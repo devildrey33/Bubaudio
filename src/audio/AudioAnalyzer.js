@@ -8,7 +8,8 @@
  * If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/
  */
-import { readFile } from "@tauri-apps/plugin-fs";
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { readFile, stat } from "@tauri-apps/plugin-fs";
 import BpmAnalyzer from "./BpmAnalyzer.js";
 
 /**
@@ -20,11 +21,9 @@ import BpmAnalyzer from "./BpmAnalyzer.js";
  * agudos y volumen. También genera pulsos breves cuando detecta una subida
  * relativa e inesperada en graves, medios o agudos.
  *
- * El BPM se calcula offline en un Web Worker (bpmWorker.js) al cargar la
- * pista, a través de BpmAnalyzer: decodifica el archivo, calcula la
- * envolvente de onset y aplica autocorrelación para estimar el intervalo
- * de beat. Los valores de BPM, confianza y fase se actualizan cuando el
- * worker responde.
+ * Las pistas pequeñas se analizan offline en un Web Worker. BPM de pistas
+ * largas se estima durante la reproducción; sus eventos se analizan para toda
+ * la canción con decodificación nativa por streaming.
  *
  * Los valores de nivel se normalizan entre 0 y 1, pero representan los bytes
  * del analizador Web Audio; no son porcentajes de potencia acústica.
@@ -72,7 +71,7 @@ export default class AudioAnalyzer {
 //    static TRANSIENT_REARM_RATIO = 0.5;
 
     // =========================================================================
-    // BPM (análisis offline en Web Worker)
+    // BPM (análisis offline para pistas cortas y en vivo para las largas)
     // =========================================================================
 
     // Intervalo por defecto del beat (ms) cuando aún no se conoce el BPM.
@@ -185,15 +184,25 @@ export default class AudioAnalyzer {
     #beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
     // Confianza del pico de autocorrelación del último cálculo (0..1).
     #bpmConfidence = 0;
-    // Resumen offline de intensidad y cambios musicales de la pista.
+    // Resumen de intensidad y cambios musicales acumulado para la pista.
     #intensityCurve = [];
     #events = [];
     #intensityAnalysisStatus = "idle";
-    // Analizador offline de BPM (Web Worker).
+    // Analizador BPM en Web Worker.
     #bpmAnalyzer = null;
+    #liveAnalysisEnabled = false;
+    #liveEnvelope = [];
+    #liveLastSampleBucket = -1;
+    #liveLastEstimateTime = -Infinity;
+    #fullEventAnalysisPending = false;
 
-    // URL temporal asociada al Blob del archivo actualmente cargado.
-    #blobUrl = null;
+    // Cancela la espera de metadatos cuando se reemplaza una carga.
+    #loadAbortController = null;
+    #trackStartSeconds = 0;
+    #trackEndSeconds = null;
+
+    static BPM_MAX_FILE_BYTES = 32 * 1024 * 1024;
+    static BPM_MAX_DURATION_SECONDS = 120;
 
 
     /**
@@ -215,6 +224,10 @@ export default class AudioAnalyzer {
         this.#bpmAnalyzer = new BpmAnalyzer(this.#audioContext);
 
         this.#audioElement = new Audio();
+        this.#audioElement.crossOrigin = "anonymous";
+        this.#audioElement.addEventListener("ended", () =>
+            this.#finishLiveBpmAnalysis()
+        );
 
         this.#source = this.#audioContext.createMediaElementSource(this.#audioElement);
 
@@ -252,64 +265,175 @@ export default class AudioAnalyzer {
 
 
     /**
-     * Carga un archivo local en el elemento de audio.
-     *
-     * Tauri lee los bytes del archivo y se crea un Blob URL temporal. Esto
-     * evita depender de que el WebView pueda resolver directamente rutas
-     * locales o UNC. La URL anterior se revoca antes de reemplazarla para
-     * liberar sus recursos.
-     *
-     * La extensión se usa para asignar el MIME type que espera el navegador;
-     * si no se reconoce (incluido mp3), se conserva audio/mpeg como valor
-     * predeterminado. La asignación de src y la llamada a load() inician la
-     * carga multimedia, pero no esperan a que los metadatos estén disponibles
-     * ni comienzan la reproducción.
+     * Abre un archivo local mediante el protocolo de recursos de Tauri, que
+     * permite al WebView cargarlo por rangos sin leerlo entero a memoria.
      *
      * @param {string} path Ruta del archivo de audio que Tauri puede leer.
-     * @returns {Promise<void>} Se resuelve al leer el archivo y configurar la
-     * URL del elemento; no espera el evento canplay.
+     * @param {{startSeconds?: number, endSeconds?: number|null, isCueTrack?: boolean}} [options]
+     *        Límites del corte y si el archivo representa una pista CUE.
+     * @returns {Promise<void>} Se resuelve cuando los metadatos están listos.
      */
-    async load(path) {
-
+    async load(
+        path,
+        { startSeconds = 0, endSeconds = null, isCueTrack = false } = {}
+    ) {
         // Detener la pista anterior antes de reemplazar su origen.
         this.stop();
+        this.#trackStartSeconds = Math.max(0, startSeconds);
+        this.#trackEndSeconds = Number.isFinite(endSeconds)
+            ? endSeconds
+            : null;
 
-        // Liberar el Blob anterior para evitar fugas
-        // de memoria cuando cambiamos de canción.
-        if (this.#blobUrl !== null) {
-            URL.revokeObjectURL(this.#blobUrl);
-            this.#blobUrl = null;
+        const abortController = new AbortController();
+        this.#loadAbortController = abortController;
+        const allowedPath = await invoke("allow_media_file", { path });
+        if (abortController.signal.aborted) {
+            return;
         }
 
-        // readFile devuelve los bytes que se usarán como contenido del Blob.
-        const data = await readFile(path);
-
-        // Obtener la extensión sin distinguir mayúsculas y minúsculas.
-        const extension = path.split(".").pop()?.toLowerCase();
-
-        let mimeType = "audio/mpeg";
-        switch (extension) {
-            case "flac" : mimeType = "audio/flac";  break;
-            case "ogg"  : mimeType = "audio/ogg";   break;
-            case "opus" : mimeType = "audio/ogg";   break;
-            case "wav"  : mimeType = "audio/wav";   break;
-            case "m4a"  : mimeType = "audio/mp4";   break;
-            case "aac"  : mimeType = "audio/aac";   break;
-        }
-
-        // El Blob URL permite que HTMLAudioElement cargue los bytes locales
-        // como si fueran un recurso reproducible por el navegador.
-        const blob = new Blob([data], { type : mimeType });
-        this.#blobUrl = URL.createObjectURL(blob);
-        this.#audioElement.src = this.#blobUrl;
+        this.#audioElement.src = convertFileSrc(allowedPath);
         this.#audioElement.load();
 
-        // Lanzar el análisis offline de BPM en un Web Worker.
-        this.#startBpmAnalysis(data);
+        await this.#waitForMetadata(abortController.signal);
+        if (abortController.signal.aborted) {
+            return;
+        }
+
+        const duration = this.#audioElement.duration;
+        if (!Number.isFinite(duration)) {
+            throw new Error("El audio no tiene una duración válida");
+        }
+        if (
+            this.#trackStartSeconds > 0 &&
+            this.#trackStartSeconds >= duration
+        ) {
+            throw new RangeError("El inicio del corte CUE supera la duración del audio");
+        }
+        if (
+            Number.isFinite(this.#trackEndSeconds) &&
+            this.#trackEndSeconds <= this.#trackStartSeconds
+        ) {
+            throw new RangeError("El final del corte CUE debe ser posterior al inicio");
+        }
+        if (this.#trackStartSeconds > 0) {
+            this.#audioElement.currentTime = this.#trackStartSeconds;
+        }
+
+        if (!isCueTrack && duration <= AudioAnalyzer.BPM_MAX_DURATION_SECONDS) {
+            void this.#analyzeSmallFile(path, abortController.signal, {
+                startSeconds: this.#trackStartSeconds,
+                endSeconds: this.#trackEndSeconds
+            });
+            return;
+        }
+
+        if (!abortController.signal.aborted) {
+            this.#startLiveBpmAnalysis();
+            void this.#analyzeFullTrackEvents(
+                path,
+                abortController.signal,
+                this.#trackStartSeconds,
+                this.#trackEndSeconds
+            );
+        }
+    }
+
+    async #analyzeSmallFile(path, signal, segment) {
+        this.#intensityAnalysisStatus = "analyzing";
+        try {
+            const fileInfo = await stat(path);
+            if (signal.aborted) {
+                return;
+            }
+            if (fileInfo.size <= AudioAnalyzer.BPM_MAX_FILE_BYTES) {
+                const data = await readFile(path);
+                if (!signal.aborted) {
+                    this.#startBpmAnalysis(data);
+                }
+                return;
+            }
+        } catch (error) {
+            if (signal.aborted) {
+                return;
+            }
+            console.warn("BPM analysis could not read the file:", error);
+        }
+
+        if (!signal.aborted) {
+            this.#startLiveBpmAnalysis();
+            void this.#analyzeFullTrackEvents(
+                path,
+                signal,
+                segment.startSeconds,
+                segment.endSeconds
+            );
+        }
+    }
+
+    async #analyzeFullTrackEvents(path, signal, startSeconds, endSeconds) {
+        this.#fullEventAnalysisPending = true;
+        this.#intensityAnalysisStatus = "analyzing";
+        try {
+            const result = await this.#bpmAnalyzer.analyzeTrackEvents(path, {
+                startSeconds,
+                endSeconds
+            });
+            if (signal.aborted || !result) {
+                return;
+            }
+            this.#intensityCurve = result.intensityCurve;
+            this.#events = result.events;
+        } catch (error) {
+            if (signal.aborted) {
+                return;
+            }
+            this.#intensityAnalysisStatus = "error";
+            console.warn("Full-track event analysis failed:", error);
+        } finally {
+            if (!signal.aborted) {
+                this.#fullEventAnalysisPending = false;
+                if (this.#intensityAnalysisStatus !== "error") {
+                    this.#intensityAnalysisStatus = "complete";
+                }
+                if (!this.#liveAnalysisEnabled) {
+                    this.#terminateBpmWorker();
+                }
+            }
+        }
+    }
+
+    #waitForMetadata(signal) {
+        if (this.#audioElement.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            return Promise.resolve();
+        }
+
+        return new Promise((resolve, reject) => {
+            const cleanup = () => {
+                this.#audioElement.removeEventListener("loadedmetadata", onLoaded);
+                this.#audioElement.removeEventListener("error", onError);
+                signal.removeEventListener("abort", onAbort);
+            };
+            const onLoaded = () => {
+                cleanup();
+                resolve();
+            };
+            const onError = () => {
+                cleanup();
+                reject(new Error("No se pudieron leer los metadatos del audio"));
+            };
+            const onAbort = () => {
+                cleanup();
+                resolve();
+            };
+
+            this.#audioElement.addEventListener("loadedmetadata", onLoaded, { once: true });
+            this.#audioElement.addEventListener("error", onError, { once: true });
+            signal.addEventListener("abort", onAbort, { once: true });
+        });
     }
 
     /**
-     * Inicia el análisis offline de BPM en un Web Worker.
+     * Inicia el análisis offline de una pista pequeña en un Web Worker.
      *
      * Delega el ciclo de vida del worker a BpmAnalyzer. El resultado se
      * aplica a los campos internos cuando el worker responde.
@@ -324,15 +448,109 @@ export default class AudioAnalyzer {
                 this.#bpm = bpm;
                 this.#beatInterval = interval;
                 this.#bpmConfidence = confidence;
-                this.#intensityCurve = intensityCurve;
-                this.#events = events;
-                this.#intensityAnalysisStatus = "complete";
+                if (Array.isArray(intensityCurve)) {
+                    this.#intensityCurve = intensityCurve;
+                }
+                if (Array.isArray(events)) {
+                    this.#events = events;
+                }
+                if (!this.#fullEventAnalysisPending) {
+                    this.#intensityAnalysisStatus = "complete";
+                }
             },
             (err) => {
                 this.#intensityAnalysisStatus = "error";
                 console.warn("BPM analysis failed:", err);
             }
         );
+    }
+
+    #startLiveBpmAnalysis() {
+        this.#liveAnalysisEnabled = true;
+        this.#liveEnvelope = [];
+        this.#liveLastSampleBucket = -1;
+        this.#liveLastEstimateTime = -Infinity;
+        this.#intensityAnalysisStatus = "analyzing";
+
+        const started = this.#bpmAnalyzer.startEnvelopeAnalysis(
+            ({ bpm, confidence, interval }) => {
+                if (bpm <= 0) {
+                    return;
+                }
+                this.#bpm = bpm;
+                this.#beatInterval = interval;
+                this.#bpmConfidence = confidence;
+            },
+            error => {
+                this.#intensityAnalysisStatus = "error";
+                console.warn("Live BPM analysis failed:", error);
+            }
+        );
+
+        if (!started) {
+            this.#liveAnalysisEnabled = false;
+            this.#intensityAnalysisStatus = "error";
+        }
+    }
+
+    #collectLiveAnalysis(kick, flux) {
+        if (!this.#liveAnalysisEnabled || this.#audioElement.paused) {
+            return;
+        }
+
+        const time = this.currentTime;
+        const sampleBucket = Math.floor(time * 25);
+        if (sampleBucket <= this.#liveLastSampleBucket) {
+            if (sampleBucket < this.#liveLastSampleBucket - 2) {
+                this.#liveEnvelope = [];
+                this.#liveLastSampleBucket = sampleBucket - 1;
+                this.#liveLastEstimateTime = -Infinity;
+            } else {
+                return;
+            }
+        }
+
+        if (
+            this.#liveLastSampleBucket >= 0 &&
+            sampleBucket - this.#liveLastSampleBucket > 2
+        ) {
+            this.#liveEnvelope = [];
+            this.#liveLastEstimateTime = -Infinity;
+        }
+        this.#liveLastSampleBucket = sampleBucket;
+        this.#liveEnvelope.push(Math.max(0, kick * 0.7 + flux * 0.3));
+        if (this.#liveEnvelope.length > 750) {
+            this.#liveEnvelope.shift();
+        }
+
+        if (time - this.#liveLastEstimateTime >= 5 && this.#liveEnvelope.length >= 200) {
+            this.#liveLastEstimateTime = time;
+            this.#bpmAnalyzer.analyzeEnvelope(
+                Float32Array.from(this.#liveEnvelope),
+                25
+            );
+        }
+    }
+
+    /** Detiene el análisis incremental de la pista actual. */
+    finishBpmAnalysis() {
+        this.#finishLiveBpmAnalysis();
+    }
+
+    #finishLiveBpmAnalysis() {
+        if (!this.#liveAnalysisEnabled) {
+            return;
+        }
+        this.#liveAnalysisEnabled = false;
+        if (
+            !this.#fullEventAnalysisPending &&
+            this.#intensityAnalysisStatus !== "error"
+        ) {
+            this.#intensityAnalysisStatus = "complete";
+        }
+        if (!this.#fullEventAnalysisPending) {
+            this.#bpmAnalyzer.terminate();
+        }
     }
 
     /** Termina el analizador de BPM si existe. */
@@ -428,6 +646,10 @@ export default class AudioAnalyzer {
 
         const levels = this.#readAudioLevels();
         const musicalBands = this.#readMusicalBands();
+        this.#collectLiveAnalysis(
+            musicalBands.kick,
+            this.#flux
+        );
         const previousEnvelopes = this.#updateMusicalEnvelopes(musicalBands);
 
         this.#updateSmoothedLevels(levels, musicalBands);
@@ -524,6 +746,13 @@ export default class AudioAnalyzer {
         this.#intensityCurve = [];
         this.#events = [];
         this.#intensityAnalysisStatus = "idle";
+        this.#previousSpectrum = null;
+        this.#flux = 0;
+        this.#liveAnalysisEnabled = false;
+        this.#fullEventAnalysisPending = false;
+        this.#liveEnvelope = [];
+        this.#liveLastSampleBucket = -1;
+        this.#liveLastEstimateTime = -Infinity;
     }
 
     /** Calcula cambios de bandas, actualiza baselines y refresca todos los picos. */
@@ -662,14 +891,9 @@ export default class AudioAnalyzer {
     async destroy() {
         this.pause();
 
-        this.#terminateBpmWorker();
-
-        if (this.#blobUrl !== null) {
-            URL.revokeObjectURL(
-                this.#blobUrl
-            );
-            this.#blobUrl = null;
-        }
+        this.#bpmAnalyzer.destroy();
+        this.#loadAbortController?.abort();
+        this.#loadAbortController = null;
 
         if (this.#audioContext) {
             await this.#audioContext.close();
@@ -686,8 +910,12 @@ export default class AudioAnalyzer {
             return;
         }
 
+        this.#loadAbortController?.abort();
+        this.#loadAbortController = null;
         this.#audioElement.pause();
         this.#audioElement.currentTime = 0;
+        this.#trackStartSeconds = 0;
+        this.#trackEndSeconds = null;
         this.#terminateBpmWorker();
         this.#resetBpmState();
     }
@@ -787,18 +1015,26 @@ export default class AudioAnalyzer {
 
 
     /**
-     * Posición actual del elemento de audio, en segundos.
+     * Posición relativa al inicio de la pista lógica, en segundos.
      */
     get currentTime() {
-        return this.#audioElement ? this.#audioElement.currentTime : 0;
+        return this.#audioElement
+            ? Math.max(0, this.#audioElement.currentTime - this.#trackStartSeconds)
+            : 0;
     }
 
 
     /**
-     * Duración total de la pista, en segundos.
+     * Duración lógica de la pista, en segundos.
      */
     get duration() {
-        return this.#audioElement ? this.#audioElement.duration || 0 : 0;
+        if (!this.#audioElement || !Number.isFinite(this.#audioElement.duration)) {
+            return 0;
+        }
+        const end = Number.isFinite(this.#trackEndSeconds)
+            ? Math.min(this.#trackEndSeconds, this.#audioElement.duration)
+            : this.#audioElement.duration;
+        return Math.max(0, end - this.#trackStartSeconds);
     }
 
 
@@ -975,12 +1211,12 @@ export default class AudioAnalyzer {
         return this.#bpmConfidence;
     }
 
-    /** Curva offline de intensidad normalizada, muestreada cada 100 ms. */
+    /** Curva de intensidad de la pista, acumulada cada 100 ms. */
     get intensityCurve() {
         return this.#intensityCurve;
     }
 
-    /** Estado del análisis offline de intensidad. */
+    /** Estado del análisis de intensidad. */
     get intensityAnalysisStatus() {
         return this.#intensityAnalysisStatus;
     }
@@ -1013,6 +1249,24 @@ export default class AudioAnalyzer {
         return events.length;
     }
 
+    /** Puntuación normalizada del evento actual, o 0 antes del primero. */
+    get eventScore() {
+        const events = this.#events;
+        if (events.length === 0) return 0;
+
+        const time = this.currentTime;
+        if (time < events[0].time) return 0;
+
+        for (let i = 0; i < events.length; i++) {
+            const end = i + 1 < events.length
+                ? events[i + 1].time
+                : this.duration;
+            if (time < end) return events[i].score;
+        }
+
+        return events[events.length - 1].score;
+    }
+
     /**
      * Fase actual del beat.
      *
@@ -1027,7 +1281,15 @@ export default class AudioAnalyzer {
             return 0;
         }
         const intervalSec = this.#beatInterval / 1000;
-        return (this.#audioElement.currentTime / intervalSec) % 1;
+        return (this.currentTime / intervalSec) % 1;
+    }
+
+    /** Número de beat desde el inicio de la pista, empezando en 0. */
+    get beatNumber() {
+        if (this.#beatInterval <= 0 || this.#bpm <= 0 || !this.#audioElement) {
+            return 0;
+        }
+        return Math.floor(this.currentTime / (this.#beatInterval / 1000));
     }
 }
 

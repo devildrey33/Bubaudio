@@ -60,8 +60,11 @@ function sameMusicPaths(first, second) {
  * @returns {string} Ruta normalizada para usar como clave.
  */
 function normalizeTrackPath(path) {
-    return String(path)
+    const rawPath = String(path)
         .replace(/[\\/]/g, "\\")
+    const uncPrefix = rawPath.startsWith("\\\\");
+    const normalized = rawPath.replace(/\\+/g, "\\");
+    return `${uncPrefix ? "\\" : ""}${normalized}`
         .replace(/\\+$/, "")
         .toLowerCase();
 }
@@ -499,9 +502,8 @@ export default class Application {
     }
 
     /**
-     * Guarda una instantánea compacta de la cola en ajustes. Las pistas se
-     * almacenan por ruta; currentIndex y shuffleOrder se expresan como índices
-     * de queue.items para poder regenerar los queueId al restaurar.
+     * Guarda rutas e identidades estables de pista. currentIndex y shuffleOrder
+     * se expresan como índices de queue.items para regenerar los queueId.
      *
      * Si la cola está vacía, elimina la instantánea persistida.
      *
@@ -528,6 +530,10 @@ export default class Application {
         // PlayerSettings.
         this.settings.lastQueue = {
             trackPaths: queue.items.map(item => item.track.path),
+            trackKeys: queue.items.map(item =>
+                item.track.stableKey ??
+                    `file:${normalizeTrackPath(item.track.path)}`
+            ),
             currentIndex: Number.isInteger(currentIndex) ? currentIndex : 0,
             shuffleOrder
         };
@@ -578,8 +584,8 @@ export default class Application {
     }
 
     /**
-     * Reconstruye la última cola guardada relacionando sus rutas con pistas de
-     * la biblioteca actual. Omite las pistas que ya no existen y ajusta la
+     * Reconstruye la última cola guardada por identidad estable, o por ruta
+     * para instantáneas antiguas. Omite las pistas que ya no existen y ajusta la
      * selección a la siguiente pista disponible desde el índice guardado (o a
      * la primera disponible). Si la cola guardada incluía mezcla, remapea sus
      * índices al conjunto filtrado y completa cualquier pista nueva/restante.
@@ -596,15 +602,25 @@ export default class Application {
             return;
         }
 
-        const tracksByPath = new Map(
-            this.library.tracks.map(track => [
-                normalizeTrackPath(track.path),
-                track
-            ])
+        const tracksByKey = new Map(
+            this.library.tracks
+                .filter(track => typeof track.stableKey === "string")
+                .map(track => [track.stableKey, track])
         );
-        const savedTracks = snapshot.trackPaths.map(path =>
-            tracksByPath.get(normalizeTrackPath(path)) ?? null
-        );
+        const tracksByPath = new Map();
+        for (const track of this.library.tracks) {
+            const key = normalizeTrackPath(track.path);
+            if (!tracksByPath.has(key)) {
+                tracksByPath.set(key, track);
+            }
+        }
+        const savedTracks = snapshot.trackPaths.map((path, index) => {
+            const key = snapshot.trackKeys?.[index];
+            if (key) {
+                return tracksByKey.get(key) ?? null;
+            }
+            return tracksByPath.get(normalizeTrackPath(path)) ?? null;
+        });
         const validSavedIndexes = savedTracks
             .map((track, index) => track ? index : -1)
             .filter(index => index >= 0);

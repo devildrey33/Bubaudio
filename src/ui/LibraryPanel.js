@@ -2,6 +2,14 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import ContextMenu from "./ContextMenu.js";
 
+function normalizeTrackPath(path) {
+    const rawPath = String(path ?? "").replace(/[\\/]/g, "\\");
+    const uncPrefix = rawPath.startsWith("\\\\");
+    const normalized = rawPath.replace(/\\+/g, "\\");
+    return `${uncPrefix ? "\\" : ""}${normalized}`
+        .replace(/\\+$/, "")
+        .toLowerCase();
+}
 
 /**
  * Construye el árbol visual de artistas, carpetas, álbumes y canciones, y
@@ -762,12 +770,9 @@ export default class LibraryPanel {
         albumNode.dataset.libraryId = album.id;
         albumNode.dataset.libraryDirectory = directory?.path ?? album.path;
 
-        const tracks = this.#library
-            .getAlbumTracks(album.id)
-            .sort((a, b) => a.title.localeCompare(b.title, "es", {
-                numeric: true,
-                sensitivity: "base"
-            }));
+        const tracks = this.#sortTracks(
+            this.#library.getAlbumTracks(album.id)
+        );
 
         const albumLabel = document.createElement("summary");
         albumLabel.className = "library-row";
@@ -786,7 +791,10 @@ export default class LibraryPanel {
             trackRow.className = "library-row library-track";
             trackRow.dataset.libraryType = "track";
             trackRow.dataset.libraryId = track.id;
-            this.#appendRowContent(trackRow, "🎵", track.title);
+            const title = track.cueTrackNumber !== undefined && track.artist
+                ? `${track.artist} - ${track.title}`
+                : track.title;
+            this.#appendRowContent(trackRow, "🎵", title);
             trackRow.appendChild(this.#createFavoriteButton(track));
             trackList.appendChild(trackRow);
         }
@@ -1239,6 +1247,16 @@ export default class LibraryPanel {
      * @returns {object[]} El mismo array, ya ordenado.
      */
     #sortTracks(tracks) {
+        const cuePath = tracks[0]?.cuePath;
+        if (
+            cuePath &&
+            tracks.every(track => track.cuePath === cuePath)
+        ) {
+            return tracks.sort((a, b) =>
+                a.cueTrackNumber - b.cueTrackNumber
+            );
+        }
+
         return tracks.sort((a, b) =>
             a.title.localeCompare(b.title, "es", {
                 numeric: true,
@@ -1298,7 +1316,19 @@ export default class LibraryPanel {
      */
     async #playPlaylist(playlist) {
         try {
-            await this.#player.playQueue(playlist.tracks);
+            const tracks = playlist.tracks.map(savedTrack => {
+                if (savedTrack.stableKey) {
+                    return this.#library.tracks.find(track =>
+                        track.stableKey === savedTrack.stableKey
+                    ) ?? savedTrack;
+                }
+
+                const path = normalizeTrackPath(savedTrack.path);
+                return this.#library.tracks.find(track =>
+                    normalizeTrackPath(track.path) === path
+                ) ?? savedTrack;
+            });
+            await this.#player.playQueue(tracks);
         }
         catch (error) {
             console.error(

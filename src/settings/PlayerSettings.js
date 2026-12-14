@@ -107,7 +107,7 @@ export default class PlayerSettings {
         // Estado fijado de los paneles laterales.
         libraryPanelPinned: false,
         queuePanelPinned: false,
-        // Última cola reproducida, almacenada como rutas.
+        // Última cola reproducida, almacenada por ruta y clave estable.
         lastQueue: null,
         // Fecha del último escaneo de la biblioteca.
         lastLibraryScan: null,
@@ -408,6 +408,14 @@ export default class PlayerSettings {
             Array.isArray(queue.trackPaths) &&
             queue.trackPaths.length > 0 &&
             queue.trackPaths.every(path => typeof path === "string") &&
+            (
+                queue.trackKeys === undefined ||
+                (
+                    Array.isArray(queue.trackKeys) &&
+                    queue.trackKeys.length === queue.trackPaths.length &&
+                    queue.trackKeys.every(key => typeof key === "string")
+                )
+            ) &&
             Number.isInteger(queue.currentIndex) &&
             queue.currentIndex >= 0 &&
             queue.currentIndex < queue.trackPaths.length &&

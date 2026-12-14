@@ -10,16 +10,15 @@
  */
 
 /**
- * Web Worker que estima el BPM de un archivo de audio.
+ * Web Worker que estima el BPM, calcula eventos desde rasgos completos o
+ * analiza una envolvente en vivo.
  *
  * Recibe los datos PCM mono (Float32Array) y la frecuencia de muestreo,
  * calcula una envolvente de onset (bombo + spectral flux) y aplica
  * autocorrelación para encontrar el intervalo de beat. También resume la
  * intensidad cada 100 ms y detecta cambios estructurales destacados.
  *
- * No usa APIs de audio: la decodificación se hace en el hilo principal
- * (AudioContext.decodeAudioData), porque OfflineAudioContext no está
- * disponible en todos los entornos de worker.
+ * El audio largo llega como rasgos ya reducidos; el worker no retiene su PCM.
  */
 
 const FFT_SIZE = 1024;
@@ -32,8 +31,54 @@ const ONSET_KICK_WEIGHT = 0.7;
 const ONSET_FLUX_WEIGHT = 0.3;
 const OCTAVE_RATIO = 0.7;
 
-self.onmessage = async (event) => {
-    const { type, samples, sampleRate } = event.data;
+if (typeof self !== "undefined") self.onmessage = async (event) => {
+    const {
+        type,
+        samples,
+        sampleRate,
+        requestId,
+        intensityCurve,
+        fluxByPoint,
+        startSeconds,
+        endSeconds
+    } = event.data;
+    if (type === "events") {
+        try {
+            self.postMessage({
+                type: "events",
+                requestId,
+                ...analyzeEventsFromFeatures(
+                    intensityCurve,
+                    fluxByPoint,
+                    startSeconds,
+                    endSeconds
+                )
+            });
+        } catch (err) {
+            self.postMessage({
+                type: "error",
+                requestId,
+                message: String(err && err.message ? err.message : err),
+            });
+        }
+        return;
+    }
+
+    if (type === "envelope") {
+        try {
+            self.postMessage({
+                type: "bpm-update",
+                ...analyzeEnvelope(samples, sampleRate)
+            });
+        } catch (err) {
+            self.postMessage({
+                type: "error",
+                message: String(err && err.message ? err.message : err),
+            });
+        }
+        return;
+    }
+
     if (type !== "analyze") return;
 
     try {
@@ -46,6 +91,88 @@ self.onmessage = async (event) => {
         });
     }
 };
+
+function analyzeEnvelope(samples, sampleRate) {
+    if (!(samples instanceof Float32Array) || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+        throw new TypeError("La envolvente o su frecuencia de muestreo no son válidas");
+    }
+
+    const frameCount = samples.length;
+    if (frameCount < sampleRate * 8) {
+        return { bpm: 0, confidence: 0, interval: 500 };
+    }
+
+    const envelope = new Float32Array(samples);
+    let smoothed = 0;
+    for (let i = 0; i < frameCount; i++) {
+        const target = Math.max(0, envelope[i]);
+        smoothed = target > smoothed
+            ? smoothed + (target - smoothed) * 0.65
+            : smoothed + (target - smoothed) * 0.08;
+        envelope[i] = smoothed;
+    }
+
+    let mean = 0;
+    for (let i = 0; i < frameCount; i++) mean += envelope[i];
+    mean /= frameCount;
+    for (let i = 0; i < frameCount; i++) envelope[i] -= mean;
+
+    const minLag = Math.max(1, Math.round(sampleRate * MIN_LAG_MS / 1000));
+    const maxLag = Math.min(
+        frameCount - 1,
+        Math.round(sampleRate * MAX_LAG_MS / 1000)
+    );
+    const correlations = new Float32Array(maxLag + 1);
+    let bestLag = 0;
+    let bestCorrelation = 0;
+
+    for (let lag = minLag; lag <= maxLag; lag++) {
+        let sum = 0;
+        for (let i = 0; i < frameCount - lag; i++) {
+            sum += envelope[i] * envelope[i + lag];
+        }
+        correlations[lag] = sum;
+        if (sum > bestCorrelation) {
+            bestCorrelation = sum;
+            bestLag = lag;
+        }
+    }
+
+    if (!bestLag || bestCorrelation <= 0) {
+        return { bpm: 0, confidence: 0, interval: 500 };
+    }
+
+    let interval = bestLag * 1000 / sampleRate;
+    const halfLag = Math.round(bestLag / 2);
+    const doubleLag = bestLag * 2;
+    if (halfLag >= minLag && correlations[halfLag] >= bestCorrelation * OCTAVE_RATIO) {
+        interval = halfLag * 1000 / sampleRate;
+    } else if (doubleLag <= maxLag && correlations[doubleLag] >= bestCorrelation * OCTAVE_RATIO) {
+        interval = doubleLag * 1000 / sampleRate;
+    }
+
+    let totalCorrelation = 0;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+        totalCorrelation += correlations[lag];
+    }
+    const meanCorrelation = totalCorrelation / (maxLag - minLag + 1);
+    const confidence = Math.max(
+        0,
+        Math.min(
+            1,
+            (bestCorrelation - meanCorrelation) /
+                (bestCorrelation + meanCorrelation + 1e-9)
+        )
+    );
+
+    return {
+        bpm: 60000 / interval,
+        confidence,
+        interval
+    };
+}
+
+export { analyzeEnvelope, analyzeEventsFromFeatures };
 
 function analyze(mono, sampleRate) {
     const length = mono.length;
@@ -288,6 +415,62 @@ function detectEvents(curve, fluxByPoint) {
         });
     }
     return events;
+}
+
+function analyzeEventsFromFeatures(
+    intensityCurve,
+    fluxByPoint,
+    startSeconds = 0,
+    endSeconds = null
+) {
+    if (
+        !Array.isArray(intensityCurve) ||
+        !(fluxByPoint instanceof Float32Array) ||
+        !Number.isFinite(startSeconds) ||
+        startSeconds < 0 ||
+        (endSeconds !== null &&
+            (!Number.isFinite(endSeconds) || endSeconds <= startSeconds))
+    ) {
+        throw new TypeError("Los rasgos de audio o el segmento no son válidos");
+    }
+
+    const segmentCurve = [];
+    const segmentFlux = [];
+    let maxIntensity = 0;
+    let maxFlux = 0;
+    for (let index = 0; index < intensityCurve.length; index++) {
+        const point = intensityCurve[index];
+        if (
+            point.time < startSeconds ||
+            (endSeconds !== null && point.time >= endSeconds)
+        ) {
+            continue;
+        }
+        segmentCurve.push({
+            time: point.time - startSeconds,
+            intensity: point.intensity
+        });
+        const flux = fluxByPoint[index] ?? 0;
+        segmentFlux.push(flux);
+        maxIntensity = Math.max(maxIntensity, point.intensity);
+        maxFlux = Math.max(maxFlux, flux);
+    }
+
+    if (maxIntensity > 0) {
+        for (const point of segmentCurve) {
+            point.intensity /= maxIntensity;
+        }
+    }
+    if (maxFlux > 0) {
+        for (let index = 0; index < segmentFlux.length; index++) {
+            segmentFlux[index] /= maxFlux;
+        }
+    }
+
+    return {
+        intensityCurve: segmentCurve,
+        events: detectEvents(segmentCurve, segmentFlux)
+    };
 }
 
 function normalize(arr) {

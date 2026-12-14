@@ -35,6 +35,7 @@ export default class Player extends EventTarget {
     #queueEndFactory = null;
     #queueEndMode = null;
     #queueFinished = false;
+    #segmentAdvancePending = false;
 
     /**
      * Crea el reproductor, su cola y los manejadores que traducen eventos de
@@ -77,9 +78,10 @@ export default class Player extends EventTarget {
         return this.#queueEndMode;
     }
 
-    /** Posición actual de reproducción en segundos. */
+    /** Posición actual relativa al inicio de la pista lógica, en segundos. */
     get currentTime() {
-        return this.audio.currentTime;
+        const start = this.#currentTrackStart();
+        return Math.max(0, this.audio.currentTime - start);
     }
 
     /**
@@ -94,7 +96,22 @@ export default class Player extends EventTarget {
 
     /** Duración de la pista actual; devuelve 0 si el audio aún no la conoce. */
     get duration() {
-        return this.audio.duration || 0;
+        const mediaDuration = this.audio.duration;
+        if (!Number.isFinite(mediaDuration)) {
+            return 0;
+        }
+
+        const start = this.#currentTrackStart();
+        const track = this.currentTrack;
+        const declaredEnd = Number.isFinite(track?.endSeconds)
+            ? track.endSeconds
+            : mediaDuration;
+        return Math.max(0, Math.min(mediaDuration, declaredEnd) - start);
+    }
+
+    #currentTrackStart() {
+        const start = this.currentTrack?.startSeconds;
+        return Number.isFinite(start) ? Math.max(0, start) : 0;
     }
 
     /** Nivel de volumen del elemento de audio, entre 0 y 1. */
@@ -399,7 +416,12 @@ export default class Player extends EventTarget {
         console.log("LOADING =", track.title);
         console.log("PATH =", track.path);        
 
-        await this.#audioAnalyzer.load(track.path);
+        this.#segmentAdvancePending = false;
+        await this.#audioAnalyzer.load(track.path, {
+            startSeconds: this.#currentTrackStart(),
+            endSeconds: track.endSeconds,
+            isCueTrack: typeof track.cueTrackNumber === "number"
+        });
         if (autoplay) {
             // AudioAnalyzer separa la habilitación/reanudación del contexto de
             // audio de la orden de iniciar la reproducción del elemento.
@@ -467,7 +489,9 @@ export default class Player extends EventTarget {
      */
     stop() {
         this.audio.pause();
-        this.audio.currentTime = 0;
+        if (this.audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            this.audio.currentTime = this.#currentTrackStart();
+        }
         this.#emitStateChanged();
     }
 
@@ -568,7 +592,11 @@ export default class Player extends EventTarget {
 
     /** Establece directamente la posición de reproducción en segundos. */
     seek(seconds) {
-        this.audio.currentTime = seconds;
+        if (this.duration <= 0) {
+            return;
+        }
+        const position = Math.max(0, Math.min(this.duration, seconds));
+        this.audio.currentTime = this.#currentTrackStart() + position;
     }
 
     /**
@@ -576,10 +604,10 @@ export default class Player extends EventTarget {
      * mientras la duración sea desconocida o cero.
      */
     seekPercent(percent) {
-        if (!this.audio.duration) {
+        if (!this.duration) {
             return;
         }
-        this.audio.currentTime = (percent / 100) * this.audio.duration;
+        this.seek((Math.max(0, Math.min(100, percent)) / 100) * this.duration);
     }
 
 
@@ -681,6 +709,9 @@ export default class Player extends EventTarget {
         const audio = this.#audioAnalyzer.audioElement;
 
         audio.addEventListener("ended", () => {
+            if (this.#segmentAdvancePending) {
+                return;
+            }
             this.next();
         });
 
@@ -693,11 +724,25 @@ export default class Player extends EventTarget {
         });
 
         audio.addEventListener("timeupdate", () => {
+            const track = this.currentTrack;
+            const end = track?.endSeconds;
+            const atSegmentEnd = Number.isFinite(end) &&
+                end < audio.duration - 0.05 &&
+                audio.currentTime >= end - 0.05;
+
+            if (atSegmentEnd && !this.#segmentAdvancePending) {
+                this.#segmentAdvancePending = true;
+                audio.pause();
+                this.#audioAnalyzer.finishBpmAnalysis();
+                this.next().catch(error =>
+                    console.error("Player: no se pudo avanzar al final del corte CUE", error)
+                );
+            }
 
             this.dispatchEvent(new CustomEvent("timeupdate", {
                 detail : {
-                    currentTime : audio.currentTime,
-                    duration    : audio.duration
+                    currentTime: this.currentTime,
+                    duration: this.duration
                 }
             }));
         });

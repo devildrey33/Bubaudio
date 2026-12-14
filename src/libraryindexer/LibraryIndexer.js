@@ -8,7 +8,8 @@
  * If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/
  */
-import { readDir, readTextFile, writeTextFile, mkdir, BaseDirectory } from "@tauri-apps/plugin-fs";
+import { readDir, readFile, readTextFile, writeTextFile, mkdir, BaseDirectory } from "@tauri-apps/plugin-fs";
+import { decodeCueText, parseCueSheet } from "./CueSheet.js";
 
 /**
  * Normaliza una ruta para comparaciones: convierte separadores a formato
@@ -19,14 +20,45 @@ import { readDir, readTextFile, writeTextFile, mkdir, BaseDirectory } from "@tau
  * @returns {string} Representación normalizada para comparar rutas.
  */
 function normalizeTrackPath(path) {
-    return String(path ?? "").replace(/[\\/]/g, "\\").replace(/\\+$/, "").toLowerCase();
+    const rawPath = String(path ?? "").replace(/[\\/]/g, "\\");
+    const uncPrefix = rawPath.startsWith("\\\\");
+    const normalized = rawPath.replace(/\\+/g, "\\");
+    return `${uncPrefix ? "\\" : ""}${normalized}`
+        .replace(/\\+$/, "")
+        .toLowerCase();
+}
+
+function trackKey(track) {
+    return typeof track.stableKey === "string" && track.stableKey
+        ? track.stableKey
+        : normalizeTrackPath(track.path);
+}
+
+function captureFavorites(tracks) {
+    const favorites = new Map();
+    for (const track of tracks) {
+        if (typeof track.stableKey === "string" && track.stableKey) {
+            favorites.set(track.stableKey, track.favorite === true);
+        } else {
+            favorites.set(normalizeTrackPath(track.path), track.favorite === true);
+        }
+    }
+    return favorites;
+}
+
+function restoreFavorite(track, favorites) {
+    const key = trackKey(track);
+    if (favorites.has(key)) {
+        return favorites.get(key);
+    }
+    return favorites.get(normalizeTrackPath(track.path)) ?? false;
 }
 
 /**
  * Recorre directorios de música, construye índices de artistas, álbumes y
- * pistas, y los persiste en el área de datos de la aplicación. También ofrece
- * consultas sobre esos índices y permite actualizar el estado favorito de una
- * pista.
+ * pistas, expande imágenes referenciadas por CUE en pistas virtuales y persiste
+ * los índices en el área de datos de la aplicación. También ofrece consultas
+ * sobre esos índices y permite actualizar favoritos por identidad de pista.
  *
  * Los objetos obtenidos mediante los getters de colección son referencias
  * internas; las modificaciones del índice deben realizarse preferentemente a
@@ -37,7 +69,7 @@ export default class LibraryIndexer extends EventTarget {
 
     // Archivo persistido en AppData y versión del esquema que escribe save().
     static LIBRARY_FILE = "library.json";
-    static INDEX_VERSION = 4;
+    static INDEX_VERSION = 5;
 
     // Extensiones reconocidas durante el escaneo, sin el punto inicial.
     static SUPPORTED_FORMATS = ["mp3", "flac", "ogg", "opus", "wav", "m4a", "aac"];
@@ -52,6 +84,9 @@ export default class LibraryIndexer extends EventTarget {
     #albums = [];
 
     #tracks = [];
+
+    // Pistas virtuales agrupadas por la ruta del archivo de audio de origen.
+    #cueTracksByPath = new Map();
 
 
     /**
@@ -71,8 +106,8 @@ export default class LibraryIndexer extends EventTarget {
      * archivos de audio directamente como un álbum. Las carpetas de
      * organización sin pistas propias no se añaden como álbumes.
      *
-     * Antes de limpiar el índice conserva los favoritos por ruta normalizada,
-     * para restaurarlos en las pistas que vuelvan a encontrarse. Emite
+     * Antes de limpiar el índice conserva favoritos por identidad estable y,
+     * para índices antiguos, por ruta. Emite
      * scanstart, eventos scanprogress durante el recorrido y, al finalizar,
      * guarda el índice y emite scancomplete. Si ocurre un error, emite
      * scanerror y vuelve a propagarlo.
@@ -95,11 +130,7 @@ export default class LibraryIndexer extends EventTarget {
 
         // Los IDs se regeneran en cada escaneo, así que la ruta es la clave
         // estable para conservar los favoritos entre reconstrucciones.
-        const favoritesByPath = new Map(
-            this.#tracks
-                .filter(track => track.favorite === true)
-                .map(track => [normalizeTrackPath(track.path), true])
-        );
+        const favorites = captureFavorites(this.#tracks);
 
         this.clear();
         // Notifica el comienzo después de reiniciar las colecciones para que
@@ -112,15 +143,15 @@ export default class LibraryIndexer extends EventTarget {
 
         try {
             for (const musicPath of this.#musicPaths) {
+                await this.#prepareCueSheets(musicPath);
+            }
+
+            for (const musicPath of this.#musicPaths) {
                 await this.#scanArtists(musicPath);
             }
 
-            // Una nueva pista no conserva el favorito por su ID; recupera el
-            // valor usando la ruta del archivo o queda como no favorita.
             for (const track of this.#tracks) {
-                track.favorite = favoritesByPath.get(
-                    normalizeTrackPath(track.path)
-                ) ?? false;
+                track.favorite = restoreFavorite(track, favorites);
             }
 
             await this.save();
@@ -146,7 +177,7 @@ export default class LibraryIndexer extends EventTarget {
     /**
      * Añade raíces de música nuevas al índice sin reconstruirlo: solo recorre
      * las rutas que aún no están en #musicPaths, conservando los artistas,
-     * álbumes y pistas ya indexados (incluidos sus favoritos).
+     * álbumes y pistas ya indexados (incluidos sus favoritos y referencias CUE).
      *
      * @param {string|Array<string>} paths Raíces a añadir.
      * @returns {Promise<void>}
@@ -173,12 +204,7 @@ export default class LibraryIndexer extends EventTarget {
             return;
         }
 
-        // Los favoritos se conservan por ruta, igual que en scan().
-        const favoritesByPath = new Map(
-            this.#tracks
-                .filter(track => track.favorite === true)
-                .map(track => [normalizeTrackPath(track.path), true])
-        );
+        const favorites = captureFavorites(this.#tracks);
 
         this.#musicPaths = [...this.#musicPaths, ...newPaths];
 
@@ -190,13 +216,15 @@ export default class LibraryIndexer extends EventTarget {
 
         try {
             for (const musicPath of newPaths) {
+                await this.#prepareCueSheets(musicPath);
+            }
+
+            for (const musicPath of newPaths) {
                 await this.#scanArtists(musicPath);
             }
 
             for (const track of this.#tracks) {
-                track.favorite = favoritesByPath.get(
-                    normalizeTrackPath(track.path)
-                ) ?? false;
+                track.favorite = restoreFavorite(track, favorites);
             }
 
             await this.save();
@@ -220,7 +248,7 @@ export default class LibraryIndexer extends EventTarget {
 
     /**
      * Re-escanea una sola raíz de la biblioteca: elimina los artistas, álbumes
-     * y pistas que cuelgan de esa raíz (conservando los favoritos por ruta) y
+     * y pistas que cuelgan de esa raíz (conservando los favoritos por identidad) y
      * vuelve a recorrerla, dejando intactas las demás raíces.
      *
      * @param {string} rootPath Raíz a re-escanear.
@@ -240,28 +268,25 @@ export default class LibraryIndexer extends EventTarget {
             return normalized === normalizedRoot || normalized.startsWith(prefix);
         };
 
-        // Los favoritos se conservan por ruta, igual que en scan().
-        const favoritesByPath = new Map(
-            this.#tracks
-                .filter(track => track.favorite === true)
-                .map(track => [normalizeTrackPath(track.path), true])
-        );
+        const favorites = captureFavorites(this.#tracks);
 
         this.#tracks = this.#tracks.filter(track => !isUnderRoot(track.path));
         this.#albums = this.#albums.filter(album => !isUnderRoot(album.path));
         this.#artists = this.#artists.filter(artist => !isUnderRoot(artist.path));
+        this.#cueTracksByPath.clear();
 
         this.dispatchEvent(new CustomEvent("scanstart", {
             detail: { musicPaths: [root] }
         }));
 
         try {
+            for (const musicPath of this.#musicPaths) {
+                await this.#prepareCueSheets(musicPath);
+            }
             await this.#scanArtists(root);
 
             for (const track of this.#tracks) {
-                track.favorite = favoritesByPath.get(
-                    normalizeTrackPath(track.path)
-                ) ?? false;
+                track.favorite = restoreFavorite(track, favorites);
             }
 
             await this.save();
@@ -296,6 +321,66 @@ export default class LibraryIndexer extends EventTarget {
         this.#artists = [];
         this.#albums = [];
         this.#tracks = [];
+        this.#cueTracksByPath.clear();
+    }
+
+    async #prepareCueSheets(rootPath) {
+        const cuePaths = [];
+        await this.#collectCuePaths(rootPath, cuePaths);
+        cuePaths.sort((a, b) => a.localeCompare(b));
+
+        for (const cuePath of cuePaths) {
+            let cue;
+            try {
+                cue = parseCueSheet(
+                    decodeCueText(await readFile(cuePath)),
+                    cuePath
+                );
+            } catch (error) {
+                console.warn(`No se pudo interpretar el CUE '${cuePath}'`, error);
+                continue;
+            }
+
+            const supportedTracks = cue.tracks.filter(track => {
+                const extension = track.filePath.split(".").pop()?.toLowerCase();
+                return LibraryIndexer.SUPPORTED_FORMATS.includes(extension);
+            });
+
+            for (const track of supportedTracks) {
+                const key = normalizeTrackPath(track.filePath);
+                let cueEntry = this.#cueTracksByPath.get(key);
+                if (cueEntry && cueEntry.cuePath !== cuePath) {
+                    console.warn(
+                        `El archivo '${track.filePath}' aparece en más de un CUE; se conserva el primero`
+                    );
+                    continue;
+                }
+                if (!cueEntry) {
+                    cueEntry = { cuePath, tracks: [] };
+                    this.#cueTracksByPath.set(key, cueEntry);
+                }
+                cueEntry.tracks.push({
+                    ...track,
+                    cuePath,
+                    cueTitle: cue.title
+                });
+            }
+        }
+    }
+
+    async #collectCuePaths(directoryPath, cuePaths) {
+        const entries = await readDir(directoryPath);
+        for (const entry of entries) {
+            const entryPath = `${directoryPath}\\${entry.name}`;
+            if (entry.isDirectory) {
+                await this.#collectCuePaths(entryPath, cuePaths);
+                continue;
+            }
+
+            if (entry.name.split(".").pop()?.toLowerCase() === "cue") {
+                cuePaths.push(entryPath);
+            }
+        }
     }
 
 
@@ -416,17 +501,34 @@ export default class LibraryIndexer extends EventTarget {
                 continue;
             }
 
-            // Cada pista queda en el índice global; el álbum guarda además
-            // sus IDs para consultas posteriores.
-            const track = this.#createTrack(
-                artist,
-                album,
-                entry,
-                entryPath
-            );
-
-            album.tracks.push(track.id);
-            this.addTrack(track);
+            const cueTracks = this.#cueTracksByPath.get(
+                normalizeTrackPath(entryPath)
+            )?.tracks;
+            if (cueTracks?.length) {
+                if (cueTracks[0].cueTitle) {
+                    album.title = cueTracks[0].cueTitle;
+                }
+                for (const cueTrack of cueTracks) {
+                    const track = this.#createTrack(
+                        artist,
+                        album,
+                        entry,
+                        entryPath,
+                        cueTrack
+                    );
+                    album.tracks.push(track.id);
+                    this.addTrack(track);
+                }
+            } else {
+                const track = this.#createTrack(
+                    artist,
+                    album,
+                    entry,
+                    entryPath
+                );
+                album.tracks.push(track.id);
+                this.addTrack(track);
+            }
         }
 
         // Evita representar como álbum una carpeta de organización vacía o que
@@ -461,10 +563,8 @@ export default class LibraryIndexer extends EventTarget {
 
 
     /**
-     * Construye el objeto de pista usando la jerarquía de carpetas y el nombre
-     * del archivo. Por ahora no lee metadatos embebidos: el título se obtiene
-     * del nombre sin su última extensión, el género queda sin asignar y el
-     * formato es la extensión en minúsculas.
+     * Construye el objeto de pista con metadatos CUE cuando están disponibles;
+     * las pistas normales usan la jerarquía de carpetas y el nombre de archivo.
      *
      * @param {object} artist Artista al que pertenece la pista.
      * @param {object} album Álbum al que pertenece la pista.
@@ -473,24 +573,32 @@ export default class LibraryIndexer extends EventTarget {
      *
      * @returns {object} Registro listo para añadir al índice.
      */
-    #createTrack(artist, album, file, path) {
+    #createTrack(artist, album, file, path, cueTrack = null) {
         const extension = file.name.split(".").pop()?.toLowerCase();
-        const title = file.name.replace(/\.[^.]+$/, "");
+        const title = cueTrack?.title ?? file.name.replace(/\.[^.]+$/, "");
+        const stableKey = cueTrack?.stableKey ?? `file:${normalizeTrackPath(path)}`;
 
         return {
-            // El ID identifica esta instancia en el índice; puede cambiar en
-            // un escaneo posterior, a diferencia de la ruta del archivo.
+            // El ID identifica esta instancia; stableKey permanece estable
+            // incluso cuando varias pistas comparten el mismo archivo.
             id       : crypto.randomUUID(),
+            stableKey,
             artistId : artist.id,
             // Estos valores se infieren de los nombres de las carpetas.
-            artist   : artist.name,
-            album    : album.title,
+            artist   : cueTrack?.performer ?? artist.name,
+            album    : cueTrack?.albumTitle ?? cueTrack?.cueTitle ?? album.title,
             // El nombre del archivo es el título mientras no se lean tags.
             title,
             // Reservado para metadatos que puedan leerse en el futuro.
             genre    : null,
             // Ruta absoluta que usa el reproductor para abrir el archivo.
             path,
+            ...(cueTrack ? {
+                cuePath: cueTrack.cuePath,
+                cueTrackNumber: cueTrack.number,
+                startSeconds: cueTrack.startSeconds,
+                endSeconds: cueTrack.endSeconds
+            } : {}),
             // Se restaura en scan() si coincide la ruta de un favorito previo.
             favorite : false,
             // Extensión detectada a partir del nombre.
@@ -726,6 +834,7 @@ export default class LibraryIndexer extends EventTarget {
         this.dispatchEvent(new CustomEvent("favoritechange", {
             detail: {
                 trackId: track.id,
+                stableKey: track.stableKey,
                 favorite,
                 path: track.path
             }
@@ -756,6 +865,16 @@ export default class LibraryIndexer extends EventTarget {
             return track;
         }
 
+        const stableKey = typeof trackOrId === "string"
+            ? trackOrId
+            : trackOrId?.stableKey;
+        const trackByStableKey = stableKey
+            ? this.#tracks.find(item => item.stableKey === stableKey)
+            : null;
+        if (trackByStableKey) {
+            return trackByStableKey;
+        }
+
         // Una cadena también se interpreta como posible ruta; un objeto puede
         // proporcionar path aunque su ID no exista en el índice actual.
         const path = typeof trackOrId === "string"
@@ -774,10 +893,9 @@ export default class LibraryIndexer extends EventTarget {
 
     /**
      * Lee y analiza library.json desde AppData, reconstruye las colecciones y
-     * aplica compatibilidad con esquemas antiguos. Versiones anteriores a 3
-     * requieren volver a escanear las raíces guardadas; esquemas anteriores a
-     * la versión actual migran el campo favorite. También filtra álbumes sin
-     * pistas presentes y artistas que no tengan álbumes asociados.
+     * aplica compatibilidad con esquemas antiguos. Índices anteriores a la
+     * versión actual se reconstruyen para generar claves estables y expandir
+     * CUE; también filtra álbumes y artistas sin referencias válidas.
      *
      * Si la migración o la limpieza cambia el índice, lo guarda en el formato
      * actual antes de retornar el documento originalmente leído.
@@ -807,31 +925,38 @@ export default class LibraryIndexer extends EventTarget {
                 ? [library.musicPath]
                 : [];
 
-        if (!Number.isInteger(library.version) || library.version < 3) {
+        const storedTracks = Array.isArray(library.tracks) ? library.tracks : [];
+        this.#tracks = storedTracks.map(track => ({
+            ...track,
+            favorite: track.favorite === true
+        }));
+
+        if (
+            !Number.isInteger(library.version) ||
+            library.version < LibraryIndexer.INDEX_VERSION ||
+            storedTracks.some(track =>
+                typeof track.stableKey !== "string" ||
+                track.stableKey.length === 0
+            )
+        ) {
             if (this.#musicPaths.length === 0) {
                 throw new Error(
                     "LibraryIndexer: el índice antiguo no contiene directorios de música"
                 );
             }
 
-            // El esquema antiguo no proporciona un índice suficientemente
-            // actualizado, por lo que se reconstruye desde los archivos.
+            // Rebuilding upgrades legacy tracks to stable IDs and expands CUE
+            // images into their logical audio tracks without losing favorites.
             await this.scan(this.#musicPaths);
             return library;
         }
 
         // Normaliza el campo favorite de registros que carezcan de él o tengan
         // un valor distinto de true.
-        const storedTracks = Array.isArray(library.tracks) ? library.tracks : [];
         const needsFavoriteMigration =
-            library.version < LibraryIndexer.INDEX_VERSION ||
             storedTracks.some(track =>
                 typeof track.favorite !== "boolean"
             );
-        this.#tracks = storedTracks.map(track => ({
-            ...track,
-            favorite: track.favorite === true
-        }));
 
         // Elimina álbumes cuyo listado de pistas no enlaza con ninguna pista
         // cargada; evita mantener entidades huérfanas en el índice.

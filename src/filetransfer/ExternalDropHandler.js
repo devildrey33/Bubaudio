@@ -9,7 +9,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/
  */
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { stat, readDir } from "@tauri-apps/plugin-fs";
+import { stat, readDir, readFile } from "@tauri-apps/plugin-fs";
+import { decodeCueText, parseCueSheet } from "../libraryindexer/CueSheet.js";
 
 // Misma lista de formatos soportados que LibraryIndexer.
 const SUPPORTED_FORMATS = ["mp3", "flac", "ogg", "opus", "wav", "m4a", "aac"];
@@ -23,10 +24,13 @@ const SUPPORTED_FORMATS = ["mp3", "flac", "ogg", "opus", "wav", "m4a", "aac"];
  * @returns {string} Representación normalizada para comparar rutas.
  */
 function normalizeForCompare(path) {
-    return String(path ?? "")
-        .replace(/[\\/]/g, "\\")
+    const rawPath = String(path ?? "").replace(/[\\/]/g, "\\");
+    const uncPrefix = rawPath.startsWith("\\\\");
+    const normalized = rawPath
+        .replace(/\\+/g, "\\")
         .replace(/\\+$/, "")
         .toLowerCase();
+    return `${uncPrefix ? "\\" : ""}${normalized}`;
 }
 
 /**
@@ -142,6 +146,7 @@ export default class ExternalDropHandler {
         // Recopila archivos de audio y raíces candidatas. Los elementos ya dentro
         // de una raíz de la biblioteca no añaden ninguna raíz.
         const files = [];
+        const cuePaths = [];
         const rootCandidates = new Set();
 
         for (const rawPath of paths) {
@@ -176,7 +181,11 @@ export default class ExternalDropHandler {
             }
 
             const extension = path.split(".").pop()?.toLowerCase();
-            if (!SUPPORTED_FORMATS.includes(extension)) {
+            if (extension === "cue") {
+                cuePaths.push(path);
+            } else if (SUPPORTED_FORMATS.includes(extension)) {
+                files.push(path);
+            } else {
                 continue;
             }
 
@@ -189,7 +198,6 @@ export default class ExternalDropHandler {
                     rootCandidates.add(normalizeForCompare(parent));
                 }
             }
-            files.push(path);
         }
 
         // Resuelve las raíces candidatas conservando la ruta original.
@@ -227,21 +235,25 @@ export default class ExternalDropHandler {
             this.onLibraryChanged();
         }
 
-        // Filtra y deduplica los archivos, dando preferencia a pistas ya indexadas
-        // para conservar metadatos y favoritos.
+        // Expande cada archivo de audio a las pistas CUE indexadas que lo
+        // referencian; las rutas repetidas no deben colapsar cortes distintos.
         const seen = new Set();
         const tracks = [];
-        for (const filePath of files) {
-            const key = normalizeForCompare(filePath);
-            if (seen.has(key) || !key) {
-                continue;
+        const addTrack = track => {
+            const key = track.stableKey || normalizeForCompare(track.path);
+            if (!key || seen.has(key)) {
+                return;
             }
             seen.add(key);
+            tracks.push(track);
+        };
 
-            const existing = this.library.tracks.find(track =>
-                normalizeForCompare(track.path) === key
-            );
-            tracks.push(existing ?? this.#createTrack(filePath));
+        for (const filePath of files) {
+            (await this.#tracksForAudioFile(filePath)).forEach(addTrack);
+        }
+
+        for (const cuePath of cuePaths) {
+            (await this.#tracksForCue(cuePath)).forEach(addTrack);
         }
 
         if (tracks.length === 0) {
@@ -250,6 +262,72 @@ export default class ExternalDropHandler {
         }
 
         await this.player.playQueue(tracks, 0);
+    }
+
+    async #tracksForAudioFile(filePath) {
+        const key = normalizeForCompare(filePath);
+        const indexedTracks = this.library.tracks.filter(track =>
+            normalizeForCompare(track.path) === key
+        );
+        if (indexedTracks.length > 0) {
+            return indexedTracks;
+        }
+
+        const directory = parentDirectory(filePath);
+        if (!directory) {
+            return [this.#createTrack(filePath)];
+        }
+
+        let entries;
+        try {
+            entries = await readDir(directory);
+        } catch (error) {
+            console.warn(`No se pudo buscar un CUE junto a '${filePath}'`, error);
+            return [this.#createTrack(filePath)];
+        }
+
+        const cueEntries = entries
+            .filter(entry =>
+                !entry.isDirectory &&
+                entry.name.split(".").pop()?.toLowerCase() === "cue"
+            )
+            .sort((a, b) => a.name.localeCompare(b.name));
+        for (const entry of cueEntries) {
+            const cuePath = `${directory}\\${entry.name}`;
+            try {
+                const tracks = (await this.#tracksForCue(cuePath)).filter(track =>
+                    normalizeForCompare(track.path) === key
+                );
+                if (tracks.length > 0) {
+                    return tracks;
+                }
+            } catch (error) {
+                console.warn(`No se pudo interpretar el CUE '${cuePath}'`, error);
+            }
+        }
+
+        return [this.#createTrack(filePath)];
+    }
+
+    async #tracksForCue(cuePath) {
+        const indexedTracks = this.library.tracks.filter(track =>
+            normalizeForCompare(track.cuePath) ===
+            normalizeForCompare(cuePath)
+        );
+        if (indexedTracks.length > 0) {
+            return indexedTracks;
+        }
+
+        const cue = parseCueSheet(
+            decodeCueText(await readFile(cuePath)),
+            cuePath
+        );
+        return cue.tracks
+            .filter(track => {
+                const extension = track.filePath.split(".").pop()?.toLowerCase();
+                return SUPPORTED_FORMATS.includes(extension);
+            })
+            .map(track => this.#createCueTrack(cuePath, cue, track));
     }
 
     /**
@@ -322,6 +400,7 @@ export default class ExternalDropHandler {
 
         return {
             id       : crypto.randomUUID(),
+            stableKey: `file:${normalizeForCompare(filePath)}`,
             artistId : null,
             artist   : null,
             album    : null,
@@ -330,6 +409,25 @@ export default class ExternalDropHandler {
             path     : filePath,
             favorite : false,
             format   : extension
+        };
+    }
+
+    #createCueTrack(cuePath, cue, cueTrack) {
+        return {
+            id: crypto.randomUUID(),
+            stableKey: cueTrack.stableKey,
+            artistId: null,
+            artist: cueTrack.performer ?? cue.performer,
+            album: cueTrack.albumTitle ?? cue.title,
+            title: cueTrack.title,
+            genre: null,
+            path: cueTrack.filePath,
+            cuePath,
+            cueTrackNumber: cueTrack.number,
+            startSeconds: cueTrack.startSeconds,
+            endSeconds: cueTrack.endSeconds,
+            favorite: false,
+            format: cueTrack.filePath.split(".").pop()?.toLowerCase()
         };
     }
 }

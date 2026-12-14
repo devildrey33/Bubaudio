@@ -176,7 +176,7 @@ export default class SongTimeControl {
                 ? curve[curve.length - 1].time
                 : 0;
         const trackY = height - 7 * pixelRatio;
-        const thumbRadius = 4 * pixelRatio;
+        const thumbRadius = Math.min(4 * pixelRatio, width / 2);
         const eventLabelFontSize = 9 * pixelRatio;
         const eventLabelY =
             trackY - thumbRadius - eventLabelFontSize - pixelRatio;
@@ -228,9 +228,11 @@ export default class SongTimeControl {
                 const event = events[i];
                 const x = xForTime(event.time);
                 const markerWidth = Math.max(1, pixelRatio);
+                const score = Math.max(0, Math.min(1, event.score));
+                const hue = 210 * (1 - score);
 
                 context.fillStyle =
-                    `rgba(255, 255, 255, ${0.45 + event.score * 0.5})`;
+                    `hsla(${hue}, 100%, 60%, ${0.45 + score * 0.5})`;
                 context.fillRect(
                     x,
                     top + 10 * pixelRatio,
@@ -269,7 +271,13 @@ export default class SongTimeControl {
         context.lineTo(width, trackY);
         context.stroke();
 
-        const playheadX = trackDuration > 0 ? xForTime(current) : 0;
+        const playheadX = Math.max(
+            thumbRadius,
+            Math.min(
+                width - thumbRadius,
+                trackDuration > 0 ? xForTime(current) : 0
+            )
+        );
         context.strokeStyle = "rgba(121, 184, 255, 0.95)";
         context.beginPath();
         context.moveTo(0, trackY);

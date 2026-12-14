@@ -10,7 +10,9 @@ uniform vec2 uResolution;
 uniform float uVolume;
 uniform float uBPM;
 uniform float uBeatPhase;
+uniform float uBeatNumber;
 uniform float uEvent;
+uniform float uEventScore;
 
 uniform float uBass;
 uniform float uMid;
@@ -65,8 +67,10 @@ uniform float uMouseButton5;
 | Variable | Descripción |
 |----------|-------------|
 | `uBPM` | BPM estimados de la pista. Vale `0.0` mientras se calcula el análisis o si no se pudo estimar un tempo. |
-| `uBeatPhase` | Fase del beat en `[0, 1)`, calculada desde la posición de reproducción. |
+| `uBeatPhase` | Fase del beat en `[0, 1]`, calculada desde la posición de reproducción. |
+| `uBeatNumber` | Número entero del beat actual, comenzando en `0` y calculado desde el inicio de la pista. Vale `0.0` si no hay BPM estimado. |
 | `uEvent` | Índice continuo de la secuencia de eventos estructurales. Entre el evento `i` y el siguiente, recorre `[i, i + 1]`; antes del primero vale `0`. |
+| `uEventScore` | Puntuación normalizada `[0, 1]` del evento actual. Vale `0.0` antes del primer evento. |
 
 `uEvent` se calcula en JavaScript usando el tiempo de reproducción y los
 eventos del worker. Así los shaders no necesitan recibir arrays ni recorrer

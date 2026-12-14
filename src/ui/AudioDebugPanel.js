@@ -1,5 +1,6 @@
 const LEVELS = [
 
+    { key: "beatNumber", label: "Beat #" },
     // Bandas generales
     { key: "volume",    label: "Volumen" },
     { key: "bass",      label: "Graves" },
@@ -24,7 +25,8 @@ const LEVELS = [
 
     { key: "flux"    , label: "Flux" },
     { key: "centroid", label: "Centroid" },
-    { key: "eventPhase", label: "uEvent" }
+    { key: "eventPhase", label: "Event" },
+    { key: "eventScore", label: "Event sc." }
 ];
 
 
@@ -165,23 +167,28 @@ export default class AudioDebugPanel {
     #update(time = performance.now()) {
         for (const level of LEVELS) {
             const rawValue = this.#audio[level.key];
+            const isBeatNumber = level.key === "beatNumber";
             const maxValue = level.key === "eventPhase"
                 ? Math.max(1, this.#audio.events.length)
                 : 1;
-            const value = Math.max(
-                0,
-                Math.min(1, rawValue / maxValue)
-            );
+            const value = isBeatNumber
+                ? this.#audio.beatPhase
+                : Math.max(0, Math.min(1, rawValue / maxValue));
             const percent = Math.round(value * 100);
             const elements = this.#levels.get(level.key);
 
             elements.fill.style.width = `${percent}%`;
-            elements.value.textContent = level.key === "eventPhase"
-                ? rawValue.toFixed(2)
-                : `${percent}%`;
+            elements.value.textContent = isBeatNumber
+                ? String(rawValue)
+                : level.key === "eventPhase"
+                    ? rawValue.toFixed(2)
+                    : `${percent}%`;
             elements.meter.setAttribute("aria-valuenow", String(percent));
             if (level.key === "centroid") {
                 const hue = 240 - (value * 240);
+                elements.fill.style.background = `hsl(${hue}deg 100% 50%)`;
+            } else if (level.key === "eventScore") {
+                const hue = 210 - (value * 180);
                 elements.fill.style.background = `hsl(${hue}deg 100% 50%)`;
             }
         }
