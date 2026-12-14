@@ -103,7 +103,8 @@ Implementado:
   - [x] Detectar bombo, caja, voz y charles
   - [x] Espectrograma
   - [x] Flux y centroid
-  - [x] Detector de Bpm funcional en un segundo thread
+  - [x] Detector de Bpm funcional en segundo plano
+  - [x] Detector de eventos importantes en segundo plano
 - [x] Selector de shaders
 - [x] Modo carrusel para saltar al siguiente shader en 20 segundos, y checkbox en el panel de shaders para activar / desactivar el carrusel.
 - [x] Busqueda en la librería
@@ -115,15 +116,16 @@ Implementado:
   - [x] F5, F6, F7, F8 generar listas, espacio play / pausa, F1 mostrar datos de la cancion actual
 - [x] Ecualizador general
 - [x] Drag & Drop desde el explorador al reproductor a una nueva cola 
+- [x] Archivos Flac (con disco completo) + Cue con descripciones de pista funcionales, se crea una cancion virtual
+- [x] Adaptar licencia para usar shaders de shadertoy y hacerlos reactivos
+  - [x] Añadir campos al panel de los shaders : autor, url, licencia
 
 
 
 
 En desarrollo (TODO) : 
 ###PRIORIDAD ALTA Pero mucho cuidado
-- [ ] Adaptar licencia para usar shaders de shadertoy y hacerlos reactivos
-  - [ ] Añadir campos al panel de los shaders : autor, url, licencia
-- [ ] Actualizaciones automáticas (OJO que necesitare clave privada y que no se añada al repo)
+- [x] Actualizaciones automáticas (la clave privada se guarda fuera del repositorio)
 
 
 ###PRIORIDAD ALTA pero necesito entrenamiento
@@ -203,6 +205,21 @@ npm.cmd run set-version -- 0.5.1
 ```
 
 Sustituye `0.5.1` por la nueva versión semántica. El comando actualiza los manifiestos y los archivos de bloqueo.
+
+### Publicar una versión y configurar actualizaciones
+
+Las versiones se compilan y publican en GitHub Releases al subir una etiqueta `vX.Y.Z` que coincida con la versión del proyecto:
+
+```powershell
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+El workflow de GitHub Actions genera los instaladores y los artefactos firmados que consume el actualizador. La primera versión que incluya el actualizador debe instalarse manualmente; las siguientes podrán actualizarse desde la aplicación.
+
+Antes de publicar, configura el secreto `TAURI_SIGNING_PRIVATE_KEY` en **Settings → Secrets and variables → Actions** del repositorio. Su valor debe ser el contenido del archivo privado `%USERPROFILE%\.tauri\bubaudio-updater.key`. La clave se generó sin contraseña, por lo que no hace falta configurar otro secreto. No añadas la clave privada al repositorio y conserva una copia de respaldo segura: sin ella no se podrán firmar futuras actualizaciones. La clave pública ya está incluida en la configuración de Tauri.
+
+El actualizador comprueba versiones al iniciar y también desde **Opciones → Actualizaciones**. Antes de descargar, pide confirmación; al aceptar, verifica la firma, instala y reinicia la aplicación.
 
 ---
 

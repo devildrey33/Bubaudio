@@ -21,6 +21,7 @@ import PanelPinController       from "./ui/PanelPinController.js";
 import WindowActivityIndicators from "./ui/WindowActivityIndicators.js";
 
 import PlayerSettings           from "./settings/PlayerSettings.js";
+import UpdateManager            from "./updates/UpdateManager.js";
 
 import LibraryIndexer           from "./libraryindexer/LibraryIndexer.js";
 
@@ -87,6 +88,7 @@ export default class Application {
 
     // Permite activar o desactivar el panel de diagnóstico de audio.
     #debugMode = true;
+    #updateManager = new UpdateManager();
 
     /**
      * Inicializa las referencias. Los servicios y paneles se crean más tarde
@@ -223,7 +225,8 @@ export default class Application {
                 const result = await this.library.rescanRoot(path);
                 this.panelLibrary?.render();
                 return result;
-            }
+            },
+            () => this.#updateManager.checkForUpdates()
         );
 
         if (this.settings.musicPaths.length === 0) {
@@ -379,6 +382,9 @@ export default class Application {
         await this.#startConfiguredPlayback();
 
         console.log("Application inicializada");
+        this.#updateManager.checkForUpdates().catch(error => {
+            console.error("No se pudieron comprobar las actualizaciones", error);
+        });
     }
 
     /**

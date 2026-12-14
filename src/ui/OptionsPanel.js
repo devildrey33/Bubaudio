@@ -18,28 +18,39 @@ export default class OptionsPanel {
     #settings;
     #onMusicPathsChanged;
     #onRescanPath;
+    #onCheckUpdates;
     #overlay;
     #startupMode;
     #theme;
     #status;
     #closeButton;
     #saveButton;
+    #updatesButton;
+    #updatesStatus;
     #musicPathsPanel;
     #initialMusicPaths = [];
     #resolveOpen = null;
     #openPromise = null;
     #saving = false;
 
-    constructor(settings, onMusicPathsChanged, onRescanPath = null) {
+    constructor(
+        settings,
+        onMusicPathsChanged,
+        onRescanPath = null,
+        onCheckUpdates = null
+    ) {
         this.#settings = settings;
         this.#onMusicPathsChanged = onMusicPathsChanged;
         this.#onRescanPath = onRescanPath;
+        this.#onCheckUpdates = onCheckUpdates;
         this.#overlay = document.getElementById("options-overlay");
         this.#startupMode = document.getElementById("startup-mode");
         this.#theme = document.getElementById("ui-theme");
         this.#status = document.getElementById("options-status");
         this.#closeButton = document.getElementById("options-close");
         this.#saveButton = document.getElementById("options-save");
+        this.#updatesButton = document.getElementById("updates-check");
+        this.#updatesStatus = document.getElementById("updates-status");
 
         if (
             !this.#overlay ||
@@ -47,7 +58,9 @@ export default class OptionsPanel {
             !this.#theme ||
             !this.#status ||
             !this.#closeButton ||
-            !this.#saveButton
+            !this.#saveButton ||
+            !this.#updatesButton ||
+            !this.#updatesStatus
         ) {
             throw new Error("OptionsPanel: no se encontró el panel de opciones");
         }
@@ -68,6 +81,10 @@ export default class OptionsPanel {
         this.#theme.addEventListener("change", () => {
             document.documentElement.dataset.theme = this.#theme.value;
         });
+        this.#updatesButton.addEventListener(
+            "click",
+            () => this.#checkForUpdates()
+        );
     }
 
     open({ required = false } = {}) {
@@ -141,6 +158,43 @@ export default class OptionsPanel {
         finally {
             this.#saving = false;
             this.#updateSaveButton();
+        }
+    }
+
+    async #checkForUpdates() {
+        if (!this.#onCheckUpdates || this.#updatesButton.disabled) {
+            return;
+        }
+
+        this.#updatesButton.disabled = true;
+        this.#updatesStatus.textContent = "Buscando actualizaciones...";
+
+        try {
+            const result = await this.#onCheckUpdates();
+            if (!result.supported) {
+                this.#updatesStatus.textContent =
+                    "Las actualizaciones solo están disponibles en la aplicación instalada.";
+            }
+            else if (!result.available) {
+                this.#updatesStatus.textContent =
+                    "Ya tienes instalada la versión más reciente.";
+            }
+            else if (result.canceled) {
+                this.#updatesStatus.textContent =
+                    "Actualización cancelada.";
+            }
+            else {
+                this.#updatesStatus.textContent =
+                    "Actualización instalada.";
+            }
+        }
+        catch (error) {
+            console.error("No se pudieron comprobar las actualizaciones", error);
+            this.#updatesStatus.textContent =
+                `No se pudieron comprobar las actualizaciones: ${String(error)}`;
+        }
+        finally {
+            this.#updatesButton.disabled = false;
         }
     }
 

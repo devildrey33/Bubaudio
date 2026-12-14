@@ -6,6 +6,7 @@ export default class SongTimeControl {
     #currentTimeLabel;
     #totalTimeLabel;
     #isSeeking = false;
+    #isHovered = false;
     #seekPointerId = null;
     #seekPreviewTime = null;
 
@@ -19,6 +20,14 @@ export default class SongTimeControl {
     }
 
     #registerEvents() {
+        this.#canvas.addEventListener(
+            "pointerenter",
+            () => { this.#isHovered = true; }
+        );
+        this.#canvas.addEventListener(
+            "pointerleave",
+            () => { this.#isHovered = false; }
+        );
         this.#canvas.addEventListener(
             "pointerdown",
             (event) => this.#onPointerDown(event)
@@ -175,8 +184,10 @@ export default class SongTimeControl {
             : curve.length > 0
                 ? curve[curve.length - 1].time
                 : 0;
-        const trackY = height - 7 * pixelRatio;
-        const thumbRadius = Math.min(4 * pixelRatio, width / 2);
+        const trackThickness = Math.min(8 * pixelRatio, width);
+        const trackRadius = trackThickness / 2;
+        const trackY = height - 12 * pixelRatio;
+        const thumbRadius = Math.min(8 * pixelRatio, width / 2);
         const eventLabelFontSize = 9 * pixelRatio;
         const eventLabelY =
             trackY - thumbRadius - eventLabelFontSize - pixelRatio;
@@ -216,12 +227,31 @@ export default class SongTimeControl {
 
             if (events.length > 0) {
                 context.fillStyle = "rgba(121, 184, 255, 0.18)";
-                context.fillRect(
-                    0,
-                    curveBottom,
-                    width,
-                    eventLabelBottom - curveBottom
+                const bandHeight = eventLabelBottom - curveBottom;
+                const bandRadius = Math.min(
+                    5 * pixelRatio,
+                    bandHeight / 2,
+                    width / 2
                 );
+                context.beginPath();
+                context.moveTo(0, curveBottom);
+                context.lineTo(width, curveBottom);
+                context.lineTo(width, eventLabelBottom - bandRadius);
+                context.quadraticCurveTo(
+                    width,
+                    eventLabelBottom,
+                    width - bandRadius,
+                    eventLabelBottom
+                );
+                context.lineTo(bandRadius, eventLabelBottom);
+                context.quadraticCurveTo(
+                    0,
+                    eventLabelBottom,
+                    0,
+                    eventLabelBottom - bandRadius
+                );
+                context.closePath();
+                context.fill();
             }
 
             for (let i = 0; i < events.length; i++) {
@@ -264,11 +294,11 @@ export default class SongTimeControl {
         }
 
         context.lineCap = "round";
-        context.lineWidth = 3 * pixelRatio;
+        context.lineWidth = trackThickness;
         context.strokeStyle = "rgba(201, 216, 235, 0.3)";
         context.beginPath();
-        context.moveTo(0, trackY);
-        context.lineTo(width, trackY);
+        context.moveTo(trackRadius, trackY);
+        context.lineTo(width - trackRadius, trackY);
         context.stroke();
 
         const playheadX = Math.max(
@@ -278,9 +308,11 @@ export default class SongTimeControl {
                 trackDuration > 0 ? xForTime(current) : 0
             )
         );
-        context.strokeStyle = "rgba(121, 184, 255, 0.95)";
+        context.strokeStyle = this.#isHovered
+            ? "rgba(166, 218, 255, 0.95)"
+            : "rgba(121, 184, 255, 0.95)";
         context.beginPath();
-        context.moveTo(0, trackY);
+        context.moveTo(trackRadius, trackY);
         context.lineTo(playheadX, trackY);
         context.stroke();
 
