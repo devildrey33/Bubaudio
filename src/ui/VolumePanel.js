@@ -63,27 +63,30 @@ export default class VolumePanel {
     }
 
     /**
-     * Registra la escucha de rueda en el canvas y en el contenedor de botones.
+     * Registra la escucha de rueda en toda la ventana principal.
      */
     #registerEvents() {
-
-        const canvas = document.querySelector("canvas");
-        const buttons = document.getElementById("player-buttons-container");
-
-        for (const target of [canvas, buttons]) {
-            if (!target) {
-                continue;
-            }
-            target.addEventListener("wheel", event => this.#onWheel(event), {
-                passive: false
-            });
-        }
+        window.addEventListener("wheel", event => this.#onWheel(event), {
+            passive: false
+        });
     }
 
     /**
      * Ajusta el volumen con la rueda y muestra el panel con el valor actual.
      */
     #onWheel(event) {
+
+        const target = event.target;
+        if (
+            target instanceof Element &&
+            target.closest(
+                "#library-panel, #queue-panel, #options-overlay, " +
+                "#equalizer-overlay, #library-scan-overlay, dialog, " +
+                "input, select, textarea, [contenteditable='true']"
+            )
+        ) {
+            return;
+        }
 
         event.preventDefault();
 

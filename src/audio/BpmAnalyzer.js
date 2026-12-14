@@ -131,6 +131,7 @@ export default class BpmAnalyzer {
      * sobre el archivo completo mediante el decodificador nativo.
      */
     async analyzeTrackEvents(path, { startSeconds = 0, endSeconds = null } = {}) {
+        const startedAt = performance.now();
         const features = await getTrackFeatures(path);
         const worker = this.#ensureEventWorker();
         const requestId = ++this.#eventRequestId;
@@ -152,7 +153,7 @@ export default class BpmAnalyzer {
         }
         const fluxByPoint = Float32Array.from(flux);
         return new Promise((resolve, reject) => {
-            this.#eventCallbacks.set(requestId, { resolve, reject });
+            this.#eventCallbacks.set(requestId, { resolve, reject, startedAt });
             worker.postMessage({
                 type: "events",
                 requestId,
@@ -183,6 +184,7 @@ export default class BpmAnalyzer {
     }
 
     #startWorker(onResult, onError) {
+        const startedAt = performance.now();
         this.terminate();
 
         const requestId = ++this.#requestId;
@@ -209,6 +211,12 @@ export default class BpmAnalyzer {
                 message
             } = event.data;
             if (type === "bpm" || type === "bpm-update") {
+                if (type === "bpm") {
+                    console.log("[BpmAnalyzer] Resultado final del worker", {
+                        ...event.data,
+                        elapsedMs: performance.now() - startedAt
+                    });
+                }
                 onResult({ bpm, confidence, interval, intensityCurve, events });
             } else if (type === "error") {
                 if (onError) {
@@ -267,6 +275,10 @@ export default class BpmAnalyzer {
             }
             this.#eventCallbacks.delete(requestId);
             if (type === "events") {
+                console.log("[BpmAnalyzer] Resultado final del worker de eventos", {
+                    ...event.data,
+                    elapsedMs: performance.now() - callback.startedAt
+                });
                 callback.resolve({ intensityCurve, events });
             } else if (type === "error") {
                 callback.reject(new Error(message));

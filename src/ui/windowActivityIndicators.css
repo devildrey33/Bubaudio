@@ -1,0 +1,84 @@
+.window-edge-indicators {
+    position: fixed;
+    z-index: 1;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+}
+
+.window-edge-indicator {
+    position: absolute;
+    display: grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border: 1px solid rgba(151, 170, 194, 0.28);
+    border-radius: 50%;
+    color: rgba(222, 235, 250, 0.72);
+    background: rgba(17, 20, 26, 0.42);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    font: 20px/1 "Segoe UI", sans-serif;
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.window-edge-indicator-top {
+    top: 14px;
+    left: 50%;
+    transform: translate(-50%, -8px);
+}
+
+.window-edge-indicator-bottom {
+    bottom: 14px;
+    left: 50%;
+    transform: translate(-50%, 8px);
+}
+
+.window-edge-indicator-left {
+    top: 50%;
+    left: 14px;
+    transform: translate(-8px, -50%);
+}
+
+.window-edge-indicator-right {
+    top: 50%;
+    right: 14px;
+    transform: translate(8px, -50%);
+}
+
+html.window-activity-visible .window-edge-indicators {
+    opacity: 1;
+}
+
+html.window-activity-visible .window-edge-indicator-top,
+html.window-activity-visible .window-edge-indicator-bottom {
+    transform: translate(-50%, 0);
+}
+
+html.window-activity-visible .window-edge-indicator-left,
+html.window-activity-visible .window-edge-indicator-right {
+    transform: translate(0, -50%);
+}
+
+html:has(#shader-trigger:hover) .window-edge-indicator-top,
+html:has(#controls-trigger:hover) .window-edge-indicator-bottom,
+html:has(#controls-trigger.context-menu-open) .window-edge-indicator-bottom,
+html:has(#player-controls:hover) .window-edge-indicator-bottom,
+html:has(#library-trigger:hover) .window-edge-indicator-left,
+html:has(#library-panel:hover) .window-edge-indicator-left,
+html:has(#library-panel.is-pinned) .window-edge-indicator-left,
+html:has(#library-panel.context-menu-open) .window-edge-indicator-left,
+html:has(#queue-trigger:hover) .window-edge-indicator-right,
+html:has(#queue-panel:hover) .window-edge-indicator-right,
+html:has(#queue-panel.is-pinned) .window-edge-indicator-right,
+html:has(#queue-panel.context-menu-open) .window-edge-indicator-right {
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .window-edge-indicators,
+    .window-edge-indicator {
+        transition: none;
+    }
+}

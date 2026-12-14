@@ -16,7 +16,7 @@ use symphonia::{
 };
 
 const FFT_SIZE: usize = 1024;
-const HOP_SIZE: usize = 256;
+const HOP_SIZE: usize = FFT_SIZE;
 const CURVE_RATE: usize = 10;
 
 #[derive(Serialize)]
@@ -47,6 +47,7 @@ struct FeatureBuilder {
     ring: Vec<f32>,
     ring_position: usize,
     samples_seen: usize,
+    next_spectrum_at: usize,
     spectra_seen: usize,
 }
 
@@ -74,6 +75,7 @@ impl FeatureBuilder {
             ring: vec![0.0; FFT_SIZE],
             ring_position: 0,
             samples_seen: 0,
+            next_spectrum_at: FFT_SIZE,
             spectra_seen: 0,
         }
     }
@@ -90,14 +92,18 @@ impl FeatureBuilder {
         self.sum_squares += square_sum as f64;
         self.sample_count += 1;
         self.ring[self.ring_position] = mono;
-        self.ring_position = (self.ring_position + 1) % FFT_SIZE;
+        self.ring_position += 1;
+        if self.ring_position == FFT_SIZE {
+            self.ring_position = 0;
+        }
         self.samples_seen += 1;
 
         if self.sample_count >= self.samples_per_point {
             self.finish_intensity_point();
         }
-        if self.samples_seen >= FFT_SIZE && (self.samples_seen - FFT_SIZE) % HOP_SIZE == 0 {
+        if self.samples_seen >= self.next_spectrum_at {
             self.analyze_spectrum();
+            self.next_spectrum_at += HOP_SIZE;
         }
     }
 
@@ -115,7 +121,10 @@ impl FeatureBuilder {
 
     fn analyze_spectrum(&mut self) {
         for index in 0..FFT_SIZE {
-            let sample_index = (self.ring_position + index) % FFT_SIZE;
+            let mut sample_index = self.ring_position + index;
+            if sample_index >= FFT_SIZE {
+                sample_index -= FFT_SIZE;
+            }
             self.fft_input[index] = Complex::new(self.ring[sample_index] * self.window[index], 0.0);
         }
         self.fft.process(&mut self.fft_input);

@@ -18,6 +18,7 @@ import OptionsPanel             from "./ui/OptionsPanel.js";
 import EqualizerPanel           from "./ui/EqualizerPanel.js";
 import PanelResizeController    from "./ui/PanelResizeController.js";
 import PanelPinController       from "./ui/PanelPinController.js";
+import WindowActivityIndicators from "./ui/WindowActivityIndicators.js";
 
 import PlayerSettings           from "./settings/PlayerSettings.js";
 
@@ -114,6 +115,7 @@ export default class Application {
         this.queuePanelResizer          = null;
         this.libraryPinController       = null;
         this.queuePinController         = null;
+        this.windowActivityIndicators   = null;
         this.dropHandler                = null;
     }
 
@@ -154,6 +156,7 @@ export default class Application {
 
         // El tema se refleja en el documento después de restaurar la ventana.
         document.documentElement.dataset.theme = this.settings.theme;
+        this.windowActivityIndicators = new WindowActivityIndicators();
         //        this.settings.reset();
 
         this.libraryPanelResizer = new PanelResizeController({
