@@ -1226,6 +1226,42 @@ export default class AudioAnalyzer {
         return this.#events;
     }
 
+    #getCurrentEventTiming() {
+        const events = this.#events;
+        if (events.length === 0) return null;
+
+        const time = this.currentTime;
+        if (time < events[0].time) return null;
+
+        for (let i = 0; i < events.length; i++) {
+            const start = events[i].time;
+            const end = i + 1 < events.length
+                ? events[i + 1].time
+                : this.duration;
+            if (time < end) return { start, end, time };
+        }
+
+        const start = events[events.length - 1].time;
+        return { start, end: this.duration, time };
+    }
+
+    /** Duración en segundos del evento actual, o 0 antes del primero. */
+    get eventDuration() {
+        const timing = this.#getCurrentEventTiming();
+        return timing
+            ? Math.max(0, timing.end - timing.start)
+            : 0;
+    }
+
+    /** Tiempo transcurrido en segundos del evento actual, limitado a su duración. */
+    get eventTime() {
+        const timing = this.#getCurrentEventTiming();
+        if (!timing) return 0;
+
+        const duration = Math.max(0, timing.end - timing.start);
+        return Math.max(0, Math.min(duration, timing.time - timing.start));
+    }
+
     /** Fase interpolada entre eventos, compartida con el uniform uEvent. */
     get eventPhase() {
         const events = this.#events;

@@ -13,6 +13,8 @@ uniform float uBeatPhase;
 uniform float uBeatNumber;
 uniform float uEvent;
 uniform float uEventScore;
+uniform float uEventDuration;
+uniform float uEventTime;
 
 uniform float uBass;
 uniform float uMid;
@@ -71,6 +73,8 @@ uniform float uMouseButton5;
 | `uBeatNumber` | Número entero del beat actual, comenzando en `0` y calculado desde el inicio de la pista. Vale `0.0` si no hay BPM estimado. |
 | `uEvent` | Índice continuo de la secuencia de eventos estructurales. Entre el evento `i` y el siguiente, recorre `[i, i + 1]`; antes del primero vale `0`. |
 | `uEventScore` | Puntuación normalizada `[0, 1]` del evento actual. Vale `0.0` antes del primer evento. |
+| `uEventDuration` | Duración total del evento actual en segundos, hasta el siguiente evento o el final de la pista. Vale `0.0` antes del primero. |
+| `uEventTime` | Tiempo transcurrido del evento actual en segundos, limitado a su duración. Vale `0.0` antes del primero. |
 
 `uEvent` se calcula en JavaScript usando el tiempo de reproducción y los
 eventos del worker. Así los shaders no necesitan recibir arrays ni recorrer

@@ -184,6 +184,8 @@ export default class Visualizer {
             uBeatNumber : { value : 0 },
             uEvent     : { value : 0 },
             uEventScore : { value : 0 },
+            uEventDuration : { value : 0 },
+            uEventTime : { value : 0 },
 
             uWaveform : { value : this.#waveformTexture },
             uSpectrum : { value : this.#fftTexture },
@@ -362,6 +364,8 @@ export default class Visualizer {
         this.#uniforms.uBeatNumber.value    = this.#audio.beatNumber;
         this.#uniforms.uEvent.value         = this.#audio.eventPhase;
         this.#uniforms.uEventScore.value    = this.#audio.eventScore;
+        this.#uniforms.uEventDuration.value = this.#audio.eventDuration;
+        this.#uniforms.uEventTime.value     = this.#audio.eventTime;
 
         // Mouse
         this.#uniforms.uMouse.value.copy(this.#mouse);

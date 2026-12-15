@@ -13,7 +13,7 @@ Estoy utilizando herramientas de inteligencia artificial (IA) como apoyo para de
 ## Descarga
 
 Puedes descargar el instalador de Bubaudio en formato zip, el cual incluye un modulo de instalación <b>M</b>icro<b>S</b>oft <b>I</b>nstaller
-- [Bubaudio 0.8.3 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/v0.8.3/Bubaudio_0.8.3_x64-setup.exe)
+- [Bubaudio 0.8.3 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/v0.8.3/Bubaudio_0.8.3_x64_en-US.msi)
 
 ![Bubaudio1](docs/Bubaudio.png)
 
@@ -123,8 +123,9 @@ Implementado:
 
 
 
-
 En desarrollo (TODO) : 
+###BUG
+- [ ] Al hacer la lectura por partes los bpm tambien son variables en ciertos tramos de la cancion :/
 
 ###PRIORIDAD ALTA pero necesito entrenamiento
 - [ ] Visualizador de escenas complejas Threejs (Hasta que no termine el cursillo de TLS de Bruno simon mejor ni pensar en esto)
@@ -137,6 +138,8 @@ En desarrollo (TODO) :
 - [ ] Metadatos ID3
 - [ ] Carátulas
   - [ ] buscar caratulas en internet, hace tiempo habia algun servicio online gratis pero ni me acuerdo.
+- [ ] Volver a revisar el tema visual claro
+- [ ] Traduccion al catalan y al ingles
 - [ ] Shader de hipnosapo con publicidad subliminal 3d que me ayudara a dominar el mundo. JAQUE MATE CABRONES
 
 
