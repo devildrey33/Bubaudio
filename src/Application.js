@@ -226,7 +226,10 @@ export default class Application {
                 this.panelLibrary?.render();
                 return result;
             },
-            () => this.#updateManager.checkForUpdates()
+            () => this.#updateManager.checkForUpdates(),
+            () => this.audio?.setEventDetectionOptions(
+                this.settings.eventDetectionOptions
+            )
         );
 
         if (this.settings.musicPaths.length === 0) {
@@ -244,6 +247,9 @@ export default class Application {
         //======================================================================
 
         this.audio = new AudioAnalyzer();
+        this.audio.setEventDetectionOptions(
+            this.settings.eventDetectionOptions
+        );
 
         // Equalizador persistente: aplica las bandas y la activación guardadas.
         this.audio.setEqualizerBands(this.settings.equalizerBands);

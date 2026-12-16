@@ -1045,6 +1045,10 @@ export default class AudioAnalyzer {
         return this.#audioElement.volume;
     }
 
+    setEventDetectionOptions(options) {
+        this.#bpmAnalyzer.setEventDetectionOptions(options);
+    }
+
     /**
      * Aplica las ganancias guardadas al grafo. Cuando el equalizador está
      * desactivado, todos los filtros reciben 0 dB (planos).

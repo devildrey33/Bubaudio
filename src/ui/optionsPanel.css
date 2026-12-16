@@ -127,7 +127,9 @@
 }
 
 #startup-mode,
-#ui-theme {
+#ui-theme,
+#event-min-separation,
+#event-maximum-count {
     min-height: 38px;
     width: 100%;
     padding: 0 10px;
@@ -140,9 +142,27 @@
 }
 
 #startup-mode:focus-visible,
-#ui-theme:focus-visible {
+#ui-theme:focus-visible,
+#event-min-separation:focus-visible,
+#event-maximum-count:focus-visible {
     outline: 2px solid #79b8ff;
     outline-offset: 2px;
+}
+
+#event-sensitivity {
+    width: 100%;
+    accent-color: #79b8ff;
+}
+
+.event-sensitivity-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#event-sensitivity-value {
+    color: #9dcaff;
+    font-variant-numeric: tabular-nums;
 }
 
 #startup-mode option,

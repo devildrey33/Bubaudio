@@ -69,6 +69,46 @@ export default class BpmAnalyzer {
     #eventRequestId = 0;
     #eventCallbacks = new Map();
     #destroyed = false;
+    #eventDetectionOptions = {
+        minimumSeparationSeconds: 3.5,
+        maximumEvents: 32,
+        sensitivity: 5
+    };
+
+    setEventDetectionOptions(options) {
+        const {
+            minimumSeparationSeconds,
+            maximumEvents,
+            sensitivity
+        } = options ?? {};
+        if (
+            !Number.isFinite(minimumSeparationSeconds) ||
+            minimumSeparationSeconds < 0.5 ||
+            minimumSeparationSeconds > 30
+        ) {
+            throw new RangeError("Separación entre eventos no válida");
+        }
+        if (
+            !Number.isInteger(maximumEvents) ||
+            maximumEvents < 1 ||
+            maximumEvents > 100
+        ) {
+            throw new RangeError("Número máximo de eventos no válido");
+        }
+        if (
+            !Number.isFinite(sensitivity) ||
+            sensitivity < 0 ||
+            sensitivity > 10
+        ) {
+            throw new RangeError("Sensibilidad no válida");
+        }
+
+        this.#eventDetectionOptions = {
+            minimumSeparationSeconds,
+            maximumEvents,
+            sensitivity
+        };
+    }
 
     /**
      * Inicia el análisis de un archivo de audio.
@@ -113,7 +153,12 @@ export default class BpmAnalyzer {
             }
 
             this.#worker.postMessage(
-                { type: "analyze", samples: mono, sampleRate: audioBuffer.sampleRate },
+                {
+                    type: "analyze",
+                    samples: mono,
+                    sampleRate: audioBuffer.sampleRate,
+                    eventDetectionOptions: this.#eventDetectionOptions
+                },
                 [mono.buffer]
             );
         }).catch((err) => {
@@ -158,7 +203,8 @@ export default class BpmAnalyzer {
                 type: "events",
                 requestId,
                 intensityCurve,
-                fluxByPoint
+                fluxByPoint,
+                eventDetectionOptions: this.#eventDetectionOptions
             }, [fluxByPoint.buffer]);
         });
     }

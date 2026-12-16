@@ -1,3 +1,4 @@
+
 /*
  * Black Hole with Accretion Disk — Bubaudio Edition
  * Original shader: set111 — Shadertoy tsBXW3
@@ -8,10 +9,8 @@
  * 1 — Celestial
  * 2 — Emerald Crystal Architecture
  * 3 — Magma
- * 4 — Manga
  *
- * Camera sequence: 0 -> 1 -> 2 -> 3 -> 4 -> 0
- * Event camera rotation: events 2, 5, 8, 11, 14, 17, 20, 23
+ * Camera sequence: 0 -> 1 -> 2 -> 3 -> 0
  */
 
 precision highp float;
@@ -29,6 +28,7 @@ uniform float uVoicePeak;
 
 uniform float uEvent;
 uniform float uEventTime;
+uniform float uEventScore;
 
 // ============================================================================
 // QUALITY AND CAMERA
@@ -42,12 +42,21 @@ uniform float uEventTime;
 #define CAMERA_EIGHT_SPEED 0.18
 #define CAMERA_EIGHT_RADIUS 12.0
 #define CAMERA_EIGHT_VERTICAL_SCALE 0.50
+#define CAMERA_PASS_OFFSET_X 0.0
+#define CAMERA_PASS_OFFSET_Y 0.0
 #define CAMERA_DISTANCE 25.0
 #define CAMERA_HEIGHT 0.0
 #define CAMERA_ROLL_SPEED 0.135
 
-#define CAMERA_EVENT_ROTATION_DEGREES 1080.0
-#define CAMERA_EVENT_ROTATION_DURATION 0.6
+#define CAMERA_EVENT_ROTATION_DEGREES 180.0
+#define CAMERA_EVENT_ROTATION_DURATION 0.25
+
+// Three synchronized global effects, triggered on events 2, 5, 8, 11, ...
+#define GLOBAL_EVENT_FIRST 2.0
+#define GLOBAL_EVENT_INTERVAL 3.0
+#define GLOBAL_EVENT_WAVE_DURATION 2.15
+#define GLOBAL_EVENT_WAVE_STRENGTH 0.122
+#define GLOBAL_EVENT_WAVE_FREQUENCY 34.0
 
 #define UNIVERSE_TRANSITION_WIDTH 0.12
 
@@ -75,19 +84,12 @@ uniform float uEventTime;
 #define U2_DISK_HIHAT_BRIGHTNESS_GAIN 0.85
 #define U2_DISK_HIHAT_SPEED 20.0
 
-#define U3_KICK_EXPLOSION_GAIN 2.8
-#define U3_SNARE_SHOCK_GAIN 2.2
-#define U3_HIHAT_EMBER_GAIN 3.5
-#define U3_VOICE_LAVA_GAIN 2.5
-#define U3_DISK_HIHAT_BRIGHTNESS_GAIN 1.0
+#define U3_KICK_EXPLOSION_GAIN 2.2
+#define U3_SNARE_SHOCK_GAIN 1.7
+#define U3_HIHAT_EMBER_GAIN 2.5
+#define U3_VOICE_LAVA_GAIN 1.8
+#define U3_DISK_HIHAT_BRIGHTNESS_GAIN 0.70
 #define U3_DISK_HIHAT_SPEED 24.0
-
-#define U4_KICK_IMPACT_GAIN 3.2
-#define U4_SNARE_INK_GAIN 3.0
-#define U4_HIHAT_SPARK_GAIN 4.0
-#define U4_VOICE_INK_GAIN 2.2
-#define U4_DISK_HIHAT_BRIGHTNESS_GAIN 0.90
-#define U4_DISK_HIHAT_SPEED 26.0
 
 // ============================================================================
 // MAGMA
@@ -96,31 +98,15 @@ uniform float uEventTime;
 #define MAGMA_FLOW_SPEED 0.12
 #define MAGMA_NOISE_SCALE 2.8
 #define MAGMA_DETAIL_SCALE 8.0
-#define MAGMA_CLOUD_INTENSITY 0.75
-#define MAGMA_CRACK_INTENSITY 1.25
+#define MAGMA_CLOUD_INTENSITY 0.58
+#define MAGMA_CRACK_INTENSITY 0.95
 #define MAGMA_EMBER_DENSITY 0.965
 #define MAGMA_EMBER_SIZE 0.075
 #define MAGMA_EXPLOSION_SCALE 5.0
-#define MAGMA_EXPLOSION_GLOW 0.75
+#define MAGMA_EXPLOSION_GLOW 0.35
 
-// ============================================================================
-// MANGA
-// ============================================================================
-
-#define MANGA_FLOW_SPEED 0.035
-#define MANGA_CLOUD_SCALE 3.6
-#define MANGA_DETAIL_SCALE 9.0
-#define MANGA_TONE_SCALE 72.0
-#define MANGA_TONE_DENSITY 0.72
-#define MANGA_TONE_RADIUS 0.36
-#define MANGA_INK_THRESHOLD 0.49
-#define MANGA_INK_CONTOUR_WIDTH 0.035
-#define MANGA_SPEED_LINE_COUNT 28.0
-#define MANGA_SPEED_LINE_SHARPNESS 42.0
-#define MANGA_SPEED_LINE_INTENSITY 0.52
-#define MANGA_STAR_GRID 115.0
-#define MANGA_STAR_THRESHOLD 0.982
-#define MANGA_IMPACT_WIDTH 0.025
+#define MAGMA_OVERALL_BRIGHTNESS 0.80
+#define MAGMA_EMBER_BRIGHTNESS 0.75
 
 // ============================================================================
 // OSCILLOSCOPE
@@ -158,12 +144,11 @@ uniform float uEventTime;
 // EMERALD CRYSTAL ARCHITECTURE
 // ============================================================================
 
-#define EMERALD_SCALE 13.0
-#define EMERALD_JITTER 0.72
+#define EMERALD_BACK_SCALE 9.0
+#define EMERALD_MID_SCALE 17.0
+#define EMERALD_FRONT_SCALE 29.0
 
-#define EMERALD_BLUE_SCALE 13.0
-#define EMERALD_RED_SCALE 22.0
-#define EMERALD_GREEN_SCALE 35.0
+#define EMERALD_JITTER 0.76
 
 #define EMERALD_PANEL_PROBABILITY 0.115
 #define EMERALD_PANEL_OPACITY 1.0
@@ -173,9 +158,10 @@ uniform float uEventTime;
 #define EMERALD_EDGE_CORE 0.010
 
 #define EMERALD_BACKGROUND 0.012
-#define EMERALD_BLUE_STRENGTH 0.90
-#define EMERALD_RED_STRENGTH 0.80
-#define EMERALD_GREEN_STRENGTH 1.0
+
+#define EMERALD_BACK_STRENGTH 0.85
+#define EMERALD_MID_STRENGTH 0.95
+#define EMERALD_FRONT_STRENGTH 1.15
 
 // ============================================================================
 // HASH AND NOISE
@@ -463,28 +449,8 @@ vec3 universe1(vec3 ray)
 }
 
 // ============================================================================
-// EMERALD — CELL COORDINATES
+// EMERALD — VORONOI
 // ============================================================================
-
-vec2 emeraldCellCoordinates(vec2 uv, float scale, float layer)
-{
-    float t = uTime;
-    vec2 p = uv * scale;
-
-    float driftA = sin(t * 0.045 + layer * 2.1);
-    float driftB = cos(t * 0.037 + layer * 1.7);
-
-    p += vec2(driftA, driftB) * 0.32;
-
-    float kick = clamp(uKickPeak, 0.0, 1.0);
-
-    p += vec2(
-        sin(p.y * 0.8 + t * 1.8),
-        cos(p.x * 0.7 - t * 1.5)
-    ) * kick * U2_KICK_DEFORM * (1.0 - layer * 0.15);
-
-    return p;
-}
 
 vec3 emeraldVoronoi(vec2 p, float jitter)
 {
@@ -553,14 +519,6 @@ vec3 emeraldCrystalPlate(
     float centerDistance = vor.z;
 
     float selected = step(1.0 - EMERALD_PANEL_PROBABILITY, identity);
-
-    float layerSelection = step(
-        1.0 - EMERALD_PANEL_PROBABILITY,
-        fract(identity + layer * 0.173)
-    );
-
-    float solidPlate = max(selected, layerSelection * 0.0);
-
     float interior = smoothstep(0.018, 0.075, edgeDistance);
 
     float bevel = smoothstep(0.0, 0.10, edgeDistance)
@@ -576,13 +534,12 @@ vec3 emeraldCrystalPlate(
     vec3 glass = glassColor * surfaceVariation;
     glass += edgeColor * bevel * 0.22;
 
-    vec3 surface = mix(darkColor, glass, solidPlate);
+    vec3 surface = mix(darkColor, glass, selected);
 
-    // Paneles seleccionados: opacidad completa.
-    plateMask = solidPlate * EMERALD_PANEL_OPACITY;
+    plateMask = selected * EMERALD_PANEL_OPACITY;
 
     float innerFacet = smoothstep(0.34, 0.88, facet)
-        * interior * solidPlate;
+        * interior * selected;
 
     surface += edgeColor * innerFacet * 0.18;
 
@@ -590,7 +547,7 @@ vec3 emeraldCrystalPlate(
 }
 
 // ============================================================================
-// EMERALD — EDGES AND VERTEX LIGHTS
+// EMERALD — LUMINOUS EDGES
 // ============================================================================
 
 vec3 emeraldCrystalEdges(
@@ -615,7 +572,8 @@ vec3 emeraldCrystalEdges(
     float halo = exp(-edgeDistance / EMERALD_EDGE_GLOW);
 
     float pulse = 0.82 + 0.18 * sin(
-        uTime * (1.2 + layer * 0.25) + identity * 25.0
+        uTime * (1.2 + layer * 0.25)
+        + identity * 25.0
     );
 
     float hiHat = clamp(uHiHatPeak, 0.0, 1.0);
@@ -629,13 +587,8 @@ vec3 emeraldCrystalEdges(
         * smoothstep(0.015, 0.12, edgeDistance);
 
     vec3 result = edgeColor
-        * (core * 1.35 + halo * 0.42)
+        * (core * 1.6 + halo * 0.55)
         * pulse * intensity * audioBoost * fracture;
-
-    float node = exp(-vor.z * vor.z * 95.0);
-    float nodePulse = 0.65 + 0.35 * sin(uTime * 2.0 + identity * 31.0);
-
-    result += edgeColor * node * nodePulse * intensity * 0.75;
 
     return result;
 }
@@ -688,7 +641,6 @@ vec3 emeraldLayer(
 
 // ============================================================================
 // EMERALD — COMPLETE CRYSTAL ARCHITECTURE
-// Returns panel coverage as an additional output.
 // ============================================================================
 
 vec3 emeraldTiles(vec2 uv, out float panelCoverage)
@@ -698,77 +650,102 @@ vec3 emeraldTiles(vec2 uv, out float panelCoverage)
     float hiHat = clamp(uHiHatPeak, 0.0, 1.0);
     float voice = clamp(uVoicePeak, 0.0, 1.0);
 
-    float alphaBlue;
-    float alphaRed;
-    float alphaGreen;
+    float alphaBack;
+    float alphaMid;
+    float alphaFront;
 
-    vec2 blueOffset = vec2(
+    vec2 baseUV = uv * 6.5;
+
+    baseUV += vec2(
+        sin(uTime * 0.018),
+        cos(uTime * 0.015)
+    ) * 0.25;
+
+    vec3 baseVor = emeraldVoronoi(baseUV, 0.72);
+
+    float baseEdge = 1.0 - smoothstep(0.006, 0.042, baseVor.x);
+
+    float baseFacet = 0.5 + 0.5 * sin(
+        baseUV.x * 1.7 + baseUV.y * 1.3
+        + baseVor.y * 18.0 + uTime * 0.12
+    );
+
+    float baseShade = 0.65 + baseFacet * 0.35;
+
+    vec3 color = vec3(0.001, 0.009, 0.004);
+    color += vec3(0.004, 0.055, 0.019) * baseShade * 0.55;
+    color += vec3(0.012, 0.24, 0.075) * baseEdge * 0.42;
+
+    // Back layer — large jade tiles.
+    vec2 backOffset = vec2(
         sin(uTime * 0.025) * 1.5 + 11.3,
         cos(uTime * 0.021) * 1.2 + 5.7
     );
 
-    vec3 blueLayer = emeraldLayer(
-        uv, EMERALD_BLUE_SCALE, 0.12, blueOffset, 0.0,
-        EMERALD_JITTER,
-        vec3(0.001, 0.008, 0.035),
-        vec3(0.015, 0.12, 0.42),
-        vec3(0.035, 0.36, 1.0),
-        EMERALD_BLUE_STRENGTH * (1.0 + kick * 1.5),
-        alphaBlue
+    vec3 backLayer = emeraldLayer(
+        uv, EMERALD_BACK_SCALE, 0.12, backOffset,
+        0.0, 0.76,
+        vec3(0.001, 0.009, 0.004),
+        vec3(0.008, 0.105, 0.035),
+        vec3(0.015, 0.38, 0.12),
+        EMERALD_BACK_STRENGTH * (1.0 + kick * 1.5),
+        alphaBack
     );
 
-    vec2 redOffset = vec2(
+    // Middle layer — medium emerald tiles.
+    vec2 midOffset = vec2(
         cos(uTime * 0.019) * 1.7 + 27.4,
         sin(uTime * 0.023) * 1.4 + 16.8
     );
 
-    vec3 redLayer = emeraldLayer(
-        uv, EMERALD_RED_SCALE, 0.48, redOffset, 1.0,
-        0.76,
-        vec3(0.025, 0.001, 0.004),
-        vec3(0.38, 0.012, 0.025),
-        vec3(1.0, 0.035, 0.075),
-        EMERALD_RED_STRENGTH * (1.0 + snare * 2.0),
-        alphaRed
+    vec3 midLayer = emeraldLayer(
+        uv, EMERALD_MID_SCALE, 0.48, midOffset,
+        1.0, 0.76,
+        vec3(0.001, 0.012, 0.004),
+        vec3(0.008, 0.19, 0.055),
+        vec3(0.018, 0.68, 0.20),
+        EMERALD_MID_STRENGTH * (1.0 + kick * 0.65 + snare * 2.0),
+        alphaMid
     );
 
-    vec2 greenOffset = vec2(
+    // Front layer — fine green foreground tiles.
+    vec2 frontOffset = vec2(
         sin(uTime * 0.017) * 2.0 + 43.1,
         cos(uTime * 0.020) * 1.8 + 31.6
     );
 
-    vec3 greenLayer = emeraldLayer(
-        uv, EMERALD_GREEN_SCALE, -0.34, greenOffset, 2.0,
-        0.82,
+    vec3 frontLayer = emeraldLayer(
+        uv, EMERALD_FRONT_SCALE, -0.34, frontOffset,
+        2.0, 0.82,
         vec3(0.001, 0.018, 0.006),
         vec3(0.012, 0.32, 0.095),
         vec3(0.025, 1.0, 0.28),
-        EMERALD_GREEN_STRENGTH * (1.0 + kick * 0.75 + snare * 1.7),
-        alphaGreen
+        EMERALD_FRONT_STRENGTH * (1.0 + kick * 0.75 + snare * 1.7),
+        alphaFront
     );
 
-    vec3 color = vec3(
-        0.0015,
-        EMERALD_BACKGROUND * 0.75,
-        EMERALD_BACKGROUND * 0.52
+    // Composite from back to front.
+    color = mix(color, backLayer, alphaBack);
+    color = mix(color, midLayer, alphaMid);
+    color = mix(color, frontLayer, alphaFront);
+
+    color += backLayer * (0.08 + hiHat * 0.12);
+    color += midLayer * (0.10 + snare * 0.12);
+    color += frontLayer * (0.12 + hiHat * 0.20);
+
+    float internalLight = 0.5 + 0.5 * sin(
+        uv.x * 12.0 + uv.y * 9.0 + uTime * 0.45
     );
 
-    float atmosphere = fbm(uv * 3.2 + vec2(uTime * 0.012, 0.0));
-    color += vec3(0.001, 0.012, 0.006) * atmosphere;
+    color += vec3(0.015, 0.20, 0.065)
+        * internalLight * voice * U2_VOICE_FACET_GAIN;
 
-    color = mix(color, blueLayer, alphaBlue);
-    color = mix(color, redLayer, alphaRed);
-    color = mix(color, greenLayer, alphaGreen);
+    color += vec3(0.008, 0.09, 0.025) * kick * 0.35;
 
-    color += blueLayer * (0.12 + hiHat * 0.18);
-    color += redLayer * (0.10 + snare * 0.15);
-    color += greenLayer * (0.14 + hiHat * 0.25);
-
-    color += vec3(0.005, 0.035, 0.014)
-        * (0.25 + voice * 0.55);
-
-    // The mask identifies the solid panel interiors across all three layers.
-    panelCoverage = max(alphaBlue, max(alphaRed, alphaGreen));
+    panelCoverage = max(
+        alphaBack,
+        max(alphaMid, alphaFront)
+    );
 
     return color;
 }
@@ -1009,9 +986,9 @@ vec3 magmaSurface(vec2 uv)
     color += crackColor * cracks * MAGMA_CRACK_INTENSITY;
     color *= 1.0 + voice * U3_VOICE_LAVA_GAIN * 0.45;
     color += magmaExplosions(uv) * kick;
-    color += magmaEmbers(uv);
+    color += magmaEmbers(uv) * MAGMA_EMBER_BRIGHTNESS;
 
-    return color;
+    return color * MAGMA_OVERALL_BRIGHTNESS;
 }
 
 // ============================================================================
@@ -1032,273 +1009,7 @@ vec3 universe3(vec3 ray)
 }
 
 // ============================================================================
-// MANGA — HALFTONE
-// ============================================================================
-
-float mangaHalftone(vec2 uv, float density)
-{
-    float angle = 0.78539816339;
-    float c = cos(angle);
-    float s = sin(angle);
-
-    vec2 p = mat2(c, -s, s, c) * uv;
-    p *= MANGA_TONE_SCALE;
-
-    vec2 local = fract(p) - 0.5;
-
-    float distanceToDot = length(local);
-    float radius = MANGA_TONE_RADIUS * mix(0.35, 1.0, density);
-
-    return (1.0 - smoothstep(
-        radius - 0.035,
-        radius + 0.025,
-        distanceToDot
-    )) * density;
-}
-
-// ============================================================================
-// MANGA — INK CLOUDS
-// ============================================================================
-
-float mangaInkClouds(vec2 uv)
-{
-    float time = uTime * MANGA_FLOW_SPEED;
-
-    vec2 p = uv * MANGA_CLOUD_SCALE;
-    p += vec2(time * 0.65, -time);
-
-    float warpX = fbm(p * 1.3 + vec2(3.1, 7.2));
-    float warpY = fbm(p * 1.3 + vec2(8.4, 2.6));
-
-    vec2 warped = p + vec2(warpX - 0.5, warpY - 0.5) * 0.85;
-
-    float largeShape = fbm(warped * 1.8 + vec2(1.2, 4.3));
-    float mediumShape = fbm(warped * 3.7 + vec2(6.4, 2.1));
-    float detail = fbm(warped * MANGA_DETAIL_SCALE + vec2(4.7, 8.1));
-
-    return largeShape * 0.55 + mediumShape * 0.30 + detail * 0.15;
-}
-
-// ============================================================================
-// MANGA — SPEED LINES
-// ============================================================================
-
-float mangaSpeedLines(vec2 uv)
-{
-    float radius = length(uv);
-    float angle = atan(uv.y, uv.x);
-
-    float linePattern = abs(cos(
-        angle * MANGA_SPEED_LINE_COUNT
-        + sin(radius * 9.0 + uTime * 0.15) * 0.35
-    ));
-
-    linePattern = pow(
-        max(1.0 - linePattern, 0.0),
-        MANGA_SPEED_LINE_SHARPNESS
-    );
-
-    float radialMask = smoothstep(0.12, 0.30, radius);
-    radialMask *= 1.0 - smoothstep(0.82, 1.25, radius);
-
-    float variation = 0.65 + 0.35 * fbm(vec2(angle * 2.0, radius * 4.0));
-
-    return linePattern * radialMask * variation;
-}
-
-// ============================================================================
-// MANGA — STARS
-// ============================================================================
-
-float mangaStars(vec2 uv)
-{
-    vec2 p = uv * MANGA_STAR_GRID;
-    vec2 cell = floor(p);
-    vec2 local = fract(p);
-
-    float stars = 0.0;
-
-    for(int y = -1; y <= 1; y++)
-    {
-        for(int x = -1; x <= 1; x++)
-        {
-            vec2 offset = vec2(float(x), float(y));
-            vec2 id = cell + offset;
-
-            float presence = step(MANGA_STAR_THRESHOLD, hash(id));
-
-            vec2 point = offset + vec2(
-                hash(id + vec2(13.2, 7.4)),
-                hash(id + vec2(3.8, 19.1))
-            );
-
-            float d = length(local - point);
-
-            float radius = mix(
-                0.025,
-                0.075,
-                hash(id + vec2(8.3, 2.7))
-            );
-
-            float core = 1.0 - smoothstep(radius * 0.2, radius, d);
-            float halo = exp(-d * d / (radius * radius * 5.0));
-
-            float twinkle = 0.72 + 0.28 * sin(
-                uTime * 2.0 + hash(id + vec2(5.7, 12.4)) * 30.0
-            );
-
-            stars += presence * (core + halo * 0.25) * twinkle;
-        }
-    }
-
-    return stars;
-}
-
-// ============================================================================
-// MANGA — IMPACT
-// ============================================================================
-
-float mangaImpact(vec2 uv)
-{
-    float kick = clamp(uKickPeak, 0.0, 1.0);
-
-    float radius = length(uv);
-    float pulseRadius = 0.18 + kick * 0.34;
-    float ringDistance = abs(radius - pulseRadius);
-
-    float ring = exp(-ringDistance / MANGA_IMPACT_WIDTH);
-
-    float rays = abs(cos(atan(uv.y, uv.x) * 18.0));
-    rays = pow(max(rays, 0.0), 18.0);
-
-    return ring * (0.35 + rays * 0.65) * kick * U4_KICK_IMPACT_GAIN;
-}
-
-// ============================================================================
-// MANGA — SNARE SLASHES
-// ============================================================================
-
-float mangaInkSlashes(vec2 uv)
-{
-    float snare = clamp(uSnarePeak, 0.0, 1.0);
-
-    float angle = -0.48;
-    float c = cos(angle);
-    float s = sin(angle);
-
-    vec2 p = mat2(c, -s, s, c) * uv;
-
-    float slashes = 0.0;
-
-    for(int i = 0; i < 5; i++)
-    {
-        float fi = float(i);
-        float offset = (fi - 2.0) * 0.105;
-
-        float curve = p.y - offset
-            - sin(p.x * 3.0 + fi * 1.7 + uTime * 0.2) * 0.035;
-
-        float width = 0.009 + snare * 0.012;
-
-        float line = 1.0 - smoothstep(
-            width,
-            width + 0.012,
-            abs(curve)
-        );
-
-        float lengthMask = smoothstep(-0.85, -0.60, p.x)
-            * (1.0 - smoothstep(0.55, 0.85, p.x));
-
-        slashes += line * lengthMask;
-    }
-
-    return slashes * snare * U4_SNARE_INK_GAIN;
-}
-
-// ============================================================================
-// MANGA — COMPLETE SURFACE
-// ============================================================================
-
-vec3 mangaSurface(vec2 uv)
-{
-    float kick = clamp(uKickPeak, 0.0, 1.0);
-    float snare = clamp(uSnarePeak, 0.0, 1.0);
-    float hiHat = clamp(uHiHatPeak, 0.0, 1.0);
-    float voice = clamp(uVoicePeak, 0.0, 1.0);
-
-    float cloud = mangaInkClouds(uv);
-
-    float ink = smoothstep(
-        MANGA_INK_THRESHOLD - 0.12,
-        MANGA_INK_THRESHOLD + 0.10,
-        cloud
-    );
-
-    float contour = 1.0 - smoothstep(
-        MANGA_INK_CONTOUR_WIDTH * 0.25,
-        MANGA_INK_CONTOUR_WIDTH,
-        abs(cloud - MANGA_INK_THRESHOLD)
-    );
-
-    float density = smoothstep(0.35, 0.72, cloud);
-    float halftone = mangaHalftone(uv, density);
-
-    vec3 paper = vec3(0.88, 0.87, 0.83);
-    vec3 inkColor = vec3(0.009, 0.012, 0.020);
-    vec3 grey = vec3(0.32, 0.33, 0.36);
-
-    vec3 color = mix(paper, grey, halftone * MANGA_TONE_DENSITY);
-    color = mix(color, inkColor, ink * 0.94);
-    color += inkColor * contour * 0.85;
-
-    float speedLines = mangaSpeedLines(uv);
-    color = mix(color, inkColor, speedLines * MANGA_SPEED_LINE_INTENSITY);
-
-    float stars = mangaStars(uv);
-    color += vec3(1.0, 0.98, 0.93)
-        * stars * (0.65 + hiHat * U4_HIHAT_SPARK_GAIN);
-
-    float impact = mangaImpact(uv);
-    vec3 impactColor = vec3(0.95, 0.025, 0.055);
-
-    color += impactColor * impact;
-    color += impactColor * mangaInkSlashes(uv);
-
-    float voiceLight = smoothstep(0.42, 0.78, cloud);
-
-    color += vec3(0.78, 0.79, 0.80)
-        * voiceLight * voice * U4_VOICE_INK_GAIN * 0.22;
-
-    float sparkle = stars * stars;
-
-    color += vec3(1.0, 0.94, 0.85)
-        * sparkle * hiHat * 0.65;
-
-    color = mix(color, vec3(0.96, 0.94, 0.89), voice * 0.06);
-
-    return max(color, vec3(0.0));
-}
-
-// ============================================================================
-// UNIVERSE 4 — MANGA TRIPLANAR
-// ============================================================================
-
-vec3 universe4(vec3 ray)
-{
-    ray = normalize(ray);
-
-    vec3 weights = pow(abs(ray), vec3(4.0));
-    weights /= max(weights.x + weights.y + weights.z, 0.0001);
-
-    return
-          mangaSurface(ray.zy) * weights.x
-        + mangaSurface(ray.xz) * weights.y
-        + mangaSurface(ray.xy) * weights.z;
-}
-
-// ============================================================================
 // UNIVERSE SELECTION
-// Also returns the emerald panel mask and its color when applicable.
 // ============================================================================
 
 vec3 universeByIndex(
@@ -1323,10 +1034,7 @@ vec3 universeByIndex(
         return panelColor;
     }
 
-    if(index < 3.5)
-        return universe3(ray);
-
-    return universe4(ray);
+    return universe3(ray);
 }
 
 // ============================================================================
@@ -1340,23 +1048,21 @@ void universeState(
     out float blend,
     out float celestialMix,
     out float emeraldMix,
-    out float magmaMix,
-    out float mangaMix
+    out float magmaMix
 )
 {
     float sequence = (cameraPhase + 1.57079632679) / 3.14159265359;
-    float segment = mod(floor(sequence), 5.0);
+    float segment = mod(floor(sequence), 4.0);
     float transition = fract(sequence);
 
     blend = smoothstep(0.0, UNIVERSE_TRANSITION_WIDTH, transition);
 
-    previous = mod(segment + 4.0, 5.0);
+    previous = mod(segment + 3.0, 4.0);
     current = segment;
 
     celestialMix = 0.0;
     emeraldMix = 0.0;
     magmaMix = 0.0;
-    mangaMix = 0.0;
 
     if(previous > 0.5 && previous < 1.5)
         celestialMix += 1.0 - blend;
@@ -1370,17 +1076,11 @@ void universeState(
     if(current > 1.5 && current < 2.5)
         emeraldMix += blend;
 
-    if(previous > 2.5 && previous < 3.5)
+    if(previous > 2.5)
         magmaMix += 1.0 - blend;
 
-    if(current > 2.5 && current < 3.5)
+    if(current > 2.5)
         magmaMix += blend;
-
-    if(previous > 3.5)
-        mangaMix += 1.0 - blend;
-
-    if(current > 3.5)
-        mangaMix += blend;
 }
 
 // ============================================================================
@@ -1393,8 +1093,7 @@ vec3 calculateUniverse(
     float cameraPhase,
     out float celestialMix,
     out float emeraldMix,
-    out float magmaMix,
-    out float mangaMix
+    out float magmaMix
 )
 {
     float previous;
@@ -1408,8 +1107,7 @@ vec3 calculateUniverse(
         blend,
         celestialMix,
         emeraldMix,
-        magmaMix,
-        mangaMix
+        magmaMix
     );
 
     float previousPanelMask;
@@ -1428,7 +1126,6 @@ vec3 calculateUniverse(
 
     vec3 color = mix(previousColor, currentColor, blend);
 
-    // Weight the panel mask by the same temporal transition.
     float previousPanelWeight = previousPanelMask * (1.0 - blend);
     float currentPanelWeight = currentPanelMask * blend;
 
@@ -1438,14 +1135,11 @@ vec3 calculateUniverse(
         1.0
     );
 
-    // Recover the emerald panel color independently from the background.
     vec3 panelColor = (
         previousPanelColor * previousPanelWeight
         + currentPanelColor * currentPanelWeight
     ) / max(previousPanelWeight + currentPanelWeight, 0.0001);
 
-    // This final composite prevents stars from the other universe
-    // appearing through the selected emerald panel interiors.
     color = mix(color, panelColor, panelCoverage);
 
     return color;
@@ -1460,15 +1154,13 @@ vec4 background(vec3 ray, float cameraPhase)
     float celestialMix;
     float emeraldMix;
     float magmaMix;
-    float mangaMix;
 
     vec3 color = calculateUniverse(
         ray,
         cameraPhase,
         celestialMix,
         emeraldMix,
-        magmaMix,
-        mangaMix
+        magmaMix
     );
 
     return vec4(color, 1.0);
@@ -1545,8 +1237,7 @@ vec4 raymarchDisk(
     float speed,
     float celestialMix,
     float emeraldMix,
-    float magmaMix,
-    float mangaMix
+    float magmaMix
 )
 {
     vec3 position = zeroPos;
@@ -1626,30 +1317,15 @@ vec4 raymarchDisk(
         vec3(2.0, 0.72, 0.12),
         redShift
     );
-    magmaInside *= 1.45;
-
-    vec3 mangaInside = mix(
-        vec3(0.96, 0.91, 0.82),
-        vec3(0.16, 0.006, 0.025),
-        disMix
-    );
-
-    mangaInside *= mix(
-        vec3(0.38, 0.34, 0.34),
-        vec3(1.75, 1.45, 1.30),
-        redShift
-    );
-    mangaInside *= 1.45;
+    magmaInside *= 1.20;
 
     float celestialWeight = clamp(celestialMix, 0.0, 1.0);
     float emeraldWeight = clamp(emeraldMix, 0.0, 1.0);
     float magmaWeight = clamp(magmaMix, 0.0, 1.0);
-    float mangaWeight = clamp(mangaMix, 0.0, 1.0);
 
     vec3 insideCol = mix(originalInside, celestialInside, celestialWeight);
     insideCol = mix(insideCol, emeraldInside, emeraldWeight);
     insideCol = mix(insideCol, magmaInside, magmaWeight);
-    insideCol = mix(insideCol, mangaInside, mangaWeight);
 
     float hiHat = clamp(uHiHatPeak, 0.0, 1.0);
 
@@ -1677,16 +1353,9 @@ vec4 raymarchDisk(
         1.0 + pulse3 * hiHat * U3_DISK_HIHAT_BRIGHTNESS_GAIN
     );
 
-    float pulse4 = sin(uTime * U4_DISK_HIHAT_SPEED);
-    float diskBrightness4 = max(
-        0.15,
-        1.0 + pulse4 * hiHat * U4_DISK_HIHAT_BRIGHTNESS_GAIN
-    );
-
     float diskBrightness = mix(diskBrightness0, diskBrightness1, celestialWeight);
     diskBrightness = mix(diskBrightness, diskBrightness2, emeraldWeight);
     diskBrightness = mix(diskBrightness, diskBrightness3, magmaWeight);
-    diskBrightness = mix(diskBrightness, diskBrightness4, mangaWeight);
 
     insideCol *= diskBrightness;
 
@@ -1803,37 +1472,75 @@ vec4 raymarchDisk(
     return o;
 }
 
-// ============================================================================
-// EVENT CAMERA ROTATION
-// ============================================================================
+// Event cycle:
+// 2 -> Rotation
+// 3 -> Wave
+// 4 -> Flash
+// 5 -> Rotation
+// 6 -> Wave
+// 7 -> Flash
+// ...
+
+float eventCyclePhase()
+{
+    if(uEvent < GLOBAL_EVENT_FIRST)
+        return -1.0;
+
+    return mod(uEvent - GLOBAL_EVENT_FIRST, 3.0);
+}
+
+float rotationEventActive()
+{
+    float phase = eventCyclePhase();
+
+    return step(-0.5, phase)
+         * (1.0 - step(1.0, phase));
+}
+
+float waveEventActive()
+{
+    return 1.0 - rotationEventActive();
+}
+
+float eventEaseInOut(float x)
+{
+    x = clamp(x, 0.0, 1.0);
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+}
 
 float cameraEventRotation()
 {
-    // Events 2, 5, 8, 11, 14, 17, 20 and 23.
-    float eventIndex = mod(uEvent, 3.0);
-    float activeEvent = step(0.5, eventIndex)
-        * (1.0 - step(1.5, eventIndex));
+    float activeEvent = rotationEventActive();
 
-    float completedTurns =
-          step(3.0, uEvent)
-        + step(6.0, uEvent)
-        + step(9.0, uEvent);
+    float progress = eventEaseInOut(
+        uEventTime / CAMERA_EVENT_ROTATION_DURATION
+    );
+
+    float completedTurns = max(
+        floor(
+            (uEvent - GLOBAL_EVENT_FIRST - 1.0)
+            / GLOBAL_EVENT_INTERVAL
+        ) + 1.0,
+        0.0
+    );
+
+    return radians(
+        CAMERA_EVENT_ROTATION_DEGREES
+        * (completedTurns + progress * activeEvent)
+    );
+}
+
+float globalEventWaveEnvelope()
+{
+    float activeEvent = waveEventActive();
 
     float progress = clamp(
-        uEventTime / CAMERA_EVENT_ROTATION_DURATION,
+        uEventTime / (GLOBAL_EVENT_WAVE_DURATION * uEventScore),
         0.0,
         1.0
     );
 
-    progress = progress * progress * (3.0 - 2.0 * progress);
-
-    float currentTurn = activeEvent * progress;
-
-    float totalDegrees = (
-        completedTurns + currentTurn
-    ) * CAMERA_EVENT_ROTATION_DEGREES;
-
-    return radians(totalDegrees);
+    return activeEvent * sin(3.14159265359 * progress);
 }
 
 // ============================================================================
@@ -1867,12 +1574,12 @@ void main()
         * cosPhase;
 
     vec3 cameraPos = vec3(
-        orbitX,
-        CAMERA_HEIGHT + orbitY,
+        orbitX + CAMERA_PASS_OFFSET_X,
+        CAMERA_HEIGHT + orbitY + CAMERA_PASS_OFFSET_Y,
         cameraDistance
     );
 
-    vec3 blackHolePosition = vec3(0.2, 0.2, 0.0);
+    vec3 blackHolePosition = vec3(0.1, 0.1, 0.0);
 
     vec3 cameraForward = normalize(blackHolePosition - cameraPos);
     vec3 worldUp = vec3(0.0, 1.0, 0.0);
@@ -1880,35 +1587,19 @@ void main()
     vec3 cameraRight = normalize(cross(cameraForward, worldUp));
     vec3 cameraUp = normalize(cross(cameraRight, cameraForward));
 
-    // Event rotation around local camera Z.
+    // Both camera rotations share the local Z axis, so their angles add.
     float eventRotation = cameraEventRotation();
-
-    float eventCos = cos(eventRotation);
-    float eventSin = sin(eventRotation);
-
-    vec3 eventRight =
-        cameraRight * eventCos
-        - cameraUp * eventSin;
-
-    vec3 eventUp =
-        cameraRight * eventSin
-        + cameraUp * eventCos;
-
-    vec3 eventForward = cameraForward;
-
-    // Continuous camera roll.
-    float sceneTiltZ = uTime * CAMERA_ROLL_SPEED;
-
-    float tiltCos = cos(sceneTiltZ);
-    float tiltSin = sin(sceneTiltZ);
+    float cameraRollZ = uTime * CAMERA_ROLL_SPEED + eventRotation;
+    float rollCos = cos(cameraRollZ);
+    float rollSin = sin(cameraRollZ);
 
     vec3 tiltedRight =
-        eventRight * tiltCos - eventUp * tiltSin;
+        cameraRight * rollCos - cameraUp * rollSin;
 
     vec3 tiltedUp =
-        eventRight * tiltSin + eventUp * tiltCos;
+        cameraRight * rollSin + cameraUp * rollCos;
 
-    vec3 tiltedForward = eventForward;
+    vec3 tiltedForward = cameraForward;
 
     vec2 fragCoord = vUv * uResolution;
     vec4 colOut = vec4(0.0);
@@ -1920,6 +1611,27 @@ void main()
             fragCoord - uResolution.xy * 0.5
             + vec2(float(i), float(j)) / float(AA)
         ) / uResolution.x;
+
+        // A radial gravitational ripple distorts the view before ray creation,
+        // so it affects the black hole, disk and every universe consistently.
+        float waveProgress = clamp(
+            uEventTime / GLOBAL_EVENT_WAVE_DURATION,
+            0.0,
+            1.0
+        );
+        float waveEnvelope = globalEventWaveEnvelope();
+        float screenRadius = length(screenCoord);
+        float waveFront = waveProgress * 1.65;
+        float waveDistance = screenRadius - waveFront;
+        float waveOscillation = sin(
+            waveDistance * GLOBAL_EVENT_WAVE_FREQUENCY * uEventScore
+        );
+        float waveFalloff = exp(-abs(waveDistance) * 5.0);
+        float radialDisplacement = waveOscillation * waveFalloff
+            * waveEnvelope * GLOBAL_EVENT_WAVE_STRENGTH * uEventScore;
+        vec2 radialDirection = screenCoord
+            / max(screenRadius, 0.00001);
+        screenCoord += radialDirection * radialDisplacement;
 
         vec3 worldRay = normalize(
             tiltedForward
@@ -1995,7 +1707,6 @@ void main()
                 float celestialMix;
                 float emeraldMix;
                 float magmaMix;
-                float mangaMix;
 
                 universeState(
                     cameraPhase,
@@ -2004,8 +1715,7 @@ void main()
                     blend,
                     celestialMix,
                     emeraldMix,
-                    magmaMix,
-                    mangaMix
+                    magmaMix
                 );
 
                 vec4 diskCol = raymarchDisk(
@@ -2014,8 +1724,7 @@ void main()
                     speed,
                     celestialMix,
                     emeraldMix,
-                    magmaMix,
-                    mangaMix
+                    magmaMix
                 );
 
                 pos.y = 0.0;
@@ -2041,6 +1750,10 @@ void main()
 
         colOut += col / float(AA * AA);
     }
+
+    // A brief global flash is applied after compositing, independent of
+    // universe-specific shading and therefore identical in all four worlds.
+    colOut.rgb = clamp(colOut.rgb, 0.0, 1.0);
 
     gl_FragColor = vec4(colOut.rgb, 1.0);
 }

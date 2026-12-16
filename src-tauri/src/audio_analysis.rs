@@ -2,6 +2,7 @@ use rustfft::{FftPlanner, num_complex::Complex};
 use serde::Serialize;
 use std::{
     fs::File,
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 use symphonia::{
@@ -9,7 +10,7 @@ use symphonia::{
         codecs::audio::AudioDecoderOptions,
         errors::Error,
         formats::{FormatOptions, TrackType, probe::Hint},
-        io::MediaSourceStream,
+        io::{MediaSource, MediaSourceStream},
         meta::MetadataOptions,
     },
     default::{get_codecs, get_probe},
@@ -204,10 +205,27 @@ pub fn analyze_audio_file(path: String) -> Result<AudioFeatures, String> {
 }
 
 fn decode_audio_file(path: &Path) -> Result<AudioFeatures, String> {
-    let file = File::open(path).map_err(|error| format!("No se pudo abrir el audio: {error}"))?;
-    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut file =
+        File::open(path).map_err(|error| format!("No se pudo abrir el audio: {error}"))?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+
+    if let Some(chunks) = find_mpeg_wave_data(&mut file)? {
+        return decode_audio_source(Box::new(MpegWaveSource::new(file, chunks)), "mp3");
+    }
+
+    decode_audio_source(Box::new(file), extension)
+}
+
+fn decode_audio_source(
+    source: Box<dyn MediaSource>,
+    extension: &str,
+) -> Result<AudioFeatures, String> {
+    let source = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+    if !extension.is_empty() {
         hint.with_extension(extension);
     }
 
@@ -274,10 +292,201 @@ fn decode_audio_file(path: &Path) -> Result<AudioFeatures, String> {
         .ok_or_else(|| "El archivo no contiene muestras de audio".to_owned())
 }
 
+#[derive(Debug)]
+struct WaveDataChunk {
+    file_offset: u64,
+    length: u64,
+    stream_offset: u64,
+}
+
+#[derive(Debug)]
+struct MpegWaveSource {
+    file: File,
+    chunks: Vec<WaveDataChunk>,
+    length: u64,
+    position: u64,
+}
+
+impl MpegWaveSource {
+    fn new(file: File, chunks: Vec<(u64, u64)>) -> Self {
+        let mut length = 0;
+        let chunks = chunks
+            .into_iter()
+            .map(|(file_offset, chunk_length)| {
+                let chunk = WaveDataChunk {
+                    file_offset,
+                    length: chunk_length,
+                    stream_offset: length,
+                };
+                length += chunk_length;
+                chunk
+            })
+            .collect();
+        Self {
+            file,
+            chunks,
+            length,
+            position: 0,
+        }
+    }
+}
+
+impl Read for MpegWaveSource {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut total_read = 0;
+        while total_read < buffer.len() && self.position < self.length {
+            let Some(chunk) = self.chunks.iter().find(|chunk| {
+                self.position >= chunk.stream_offset
+                    && self.position < chunk.stream_offset + chunk.length
+            }) else {
+                break;
+            };
+            let chunk_offset = self.position - chunk.stream_offset;
+            let available = (chunk.length - chunk_offset) as usize;
+            let read_length = available.min(buffer.len() - total_read);
+            self.file
+                .seek(SeekFrom::Start(chunk.file_offset + chunk_offset))?;
+            let bytes_read = self
+                .file
+                .read(&mut buffer[total_read..total_read + read_length])?;
+            if bytes_read == 0 {
+                break;
+            }
+            total_read += bytes_read;
+            self.position += bytes_read as u64;
+        }
+        Ok(total_read)
+    }
+}
+
+impl Seek for MpegWaveSource {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let position = match position {
+            SeekFrom::Start(position) => position as i128,
+            SeekFrom::Current(offset) => self.position as i128 + offset as i128,
+            SeekFrom::End(offset) => self.length as i128 + offset as i128,
+        };
+        if position < 0 || position > u64::MAX as i128 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek position is outside the stream",
+            ));
+        }
+        self.position = position as u64;
+        Ok(self.position)
+    }
+}
+
+impl MediaSource for MpegWaveSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.length)
+    }
+}
+
+fn find_mpeg_wave_data(file: &mut File) -> Result<Option<Vec<(u64, u64)>>, String> {
+    let result = (|| {
+        let mut header = [0; 12];
+        let bytes_read = file
+            .read(&mut header)
+            .map_err(|error| format!("No se pudo leer el encabezado WAV: {error}"))?;
+        if bytes_read != header.len() || &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
+            return Ok(None);
+        }
+
+        let declared_riff_end = 8 + u32::from_le_bytes(header[4..8].try_into().unwrap()) as u64;
+        let file_length = file
+            .metadata()
+            .map_err(|error| format!("No se pudo consultar el archivo WAV: {error}"))?
+            .len();
+        if declared_riff_end < 12 || declared_riff_end.saturating_sub(file_length) > 8 {
+            return Ok(None);
+        }
+        let riff_end = declared_riff_end.min(file_length);
+
+        let mut position = 12_u64;
+        let mut format = None;
+        let mut data_chunks = Vec::new();
+        while position + 8 <= riff_end {
+            file.seek(SeekFrom::Start(position))
+                .map_err(|error| format!("No se pudo recorrer el archivo WAV: {error}"))?;
+            let mut chunk_header = [0; 8];
+            file.read_exact(&mut chunk_header)
+                .map_err(|error| format!("No se pudo leer un bloque WAV: {error}"))?;
+            let chunk_length = u32::from_le_bytes(chunk_header[4..8].try_into().unwrap()) as u64;
+            let data_offset = position + 8;
+            let data_end = data_offset
+                .checked_add(chunk_length)
+                .ok_or_else(|| "El tamaño de un bloque WAV no es válido".to_owned())?;
+            if data_end > riff_end {
+                return Ok(None);
+            }
+
+            match &chunk_header[..4] {
+                b"fmt " if chunk_length >= 2 => {
+                    let mut format_tag = [0; 2];
+                    file.read_exact(&mut format_tag)
+                        .map_err(|error| format!("No se pudo leer el formato WAV: {error}"))?;
+                    format = Some(u16::from_le_bytes(format_tag));
+                }
+                b"data" => data_chunks.push((data_offset, chunk_length)),
+                _ => {}
+            }
+
+            position = data_end + (chunk_length & 1);
+        }
+
+        let is_mpeg_wave = matches!(format, Some(0x0050 | 0x0055));
+        let has_mpeg_audio_data = format.is_some_and(|tag| {
+            !matches!(tag, 0x0001 | 0x0002 | 0x0003 | 0x0006 | 0x0007 | 0x0011)
+                && data_chunks
+                    .iter()
+                    .find(|(_, length)| *length >= 4)
+                    .is_some_and(|(offset, _)| has_mpeg_audio_header(file, *offset))
+        });
+        if (is_mpeg_wave || has_mpeg_audio_data) && !data_chunks.is_empty() {
+            Ok(Some(data_chunks))
+        } else {
+            Ok(None)
+        }
+    })();
+
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| format!("No se pudo volver al inicio del archivo WAV: {error}"))?;
+    result
+}
+
+fn has_mpeg_audio_header(file: &mut File, offset: u64) -> bool {
+    let mut bytes = [0; 4];
+    if file.seek(SeekFrom::Start(offset)).is_err() || file.read_exact(&mut bytes).is_err() {
+        return false;
+    }
+
+    let header = u32::from_be_bytes(bytes);
+    let sync = header >> 21;
+    let version = (header >> 19) & 0b11;
+    let layer = (header >> 17) & 0b11;
+    let bitrate_index = (header >> 12) & 0b1111;
+    let sample_rate_index = (header >> 10) & 0b11;
+
+    sync == 0b11111111111
+        && version != 0b01
+        && layer != 0
+        && bitrate_index != 0
+        && bitrate_index != 0b1111
+        && sample_rate_index != 0b11
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FeatureBuilder, decode_audio_file};
-    use std::{fs::File, io::Write};
+    use super::{FeatureBuilder, MpegWaveSource, decode_audio_file, find_mpeg_wave_data};
+    use std::{
+        fs::File,
+        io::{Read, Seek, SeekFrom, Write},
+    };
 
     #[test]
     fn builds_bounded_features_from_streamed_samples() {
@@ -333,5 +542,76 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         assert_eq!(features.intensity_curve.len(), 20);
         assert!(features.flux_by_point.iter().any(|flux| *flux > 0.0));
+    }
+
+    #[test]
+    fn reads_mpeg_audio_data_from_wave_chunks_as_a_stream() {
+        let path =
+            std::env::temp_dir().join(format!("bubaudio-mpeg-wave-{}.wav", std::process::id()));
+        let first_chunk = [0xff, 0xfb, 0x90];
+        let second_chunk = [0x64, 0x12, 0x34];
+
+        {
+            let mut file = File::create(&path).unwrap();
+            let mut chunks = Vec::new();
+            for (name, data) in [
+                (b"fmt ".as_slice(), [0x55, 0x00].as_slice()),
+                (b"data".as_slice(), first_chunk.as_slice()),
+                (b"data".as_slice(), second_chunk.as_slice()),
+            ] {
+                chunks.extend_from_slice(name);
+                chunks.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                chunks.extend_from_slice(data);
+                if data.len() % 2 != 0 {
+                    chunks.push(0);
+                }
+            }
+
+            file.write_all(b"RIFF").unwrap();
+            file.write_all(&((12 + chunks.len()) as u32).to_le_bytes())
+                .unwrap();
+            file.write_all(b"WAVE").unwrap();
+            file.write_all(&chunks).unwrap();
+        }
+
+        let mut file = File::open(&path).unwrap();
+        let chunks = find_mpeg_wave_data(&mut file).unwrap().unwrap();
+        let mut source = MpegWaveSource::new(file, chunks);
+        let mut data = Vec::new();
+        source.read_to_end(&mut data).unwrap();
+        assert_eq!(data, [first_chunk, second_chunk].concat());
+        source.seek(SeekFrom::Start(3)).unwrap();
+        let mut remainder = Vec::new();
+        source.read_to_end(&mut remainder).unwrap();
+        assert_eq!(remainder, second_chunk);
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn recognizes_mpeg_frames_in_waves_with_nonstandard_format_tags() {
+        let path =
+            std::env::temp_dir().join(format!("bubaudio-mpeg-wave-tag-{}.wav", std::process::id()));
+        let mpeg_header = [0xff, 0xfb, 0x90, 0x64];
+        let mut file = File::create(&path).unwrap();
+        let mut chunks = Vec::new();
+        for (name, data) in [
+            (b"fmt ".as_slice(), [0x34, 0x12].as_slice()),
+            (b"data".as_slice(), mpeg_header.as_slice()),
+        ] {
+            chunks.extend_from_slice(name);
+            chunks.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            chunks.extend_from_slice(data);
+        }
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&((4 + chunks.len()) as u32).to_le_bytes())
+            .unwrap();
+        file.write_all(b"WAVE").unwrap();
+        file.write_all(&chunks).unwrap();
+        drop(file);
+
+        let mut file = File::open(&path).unwrap();
+        assert!(find_mpeg_wave_data(&mut file).unwrap().is_some());
+        std::fs::remove_file(path).unwrap();
     }
 }

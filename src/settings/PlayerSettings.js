@@ -84,6 +84,9 @@ export default class PlayerSettings {
     static STORAGE_KEY = "bubaudio.settings";
     static STARTUP_MODES = ["lastQueue", "artist", "album", "tracks50"];
     static THEMES = ["dark", "light"];
+    static EVENT_MIN_SEPARATION_RANGE = [0.5, 30];
+    static EVENT_MAX_COUNT_RANGE = [1, 100];
+    static EVENT_SENSITIVITY_RANGE = [0, 10];
 
     // Esquema base aplicado al iniciar, restablecer o completar ajustes antiguos.
     static DEFAULT_SETTINGS = {
@@ -101,6 +104,12 @@ export default class PlayerSettings {
         startupMode: "lastQueue",
         // Tema de la interfaz.
         theme: "dark",
+        // Separación mínima, sensibilidad y cantidad máxima de eventos.
+        eventDetectionOptions: {
+            minimumSeparationSeconds: 3.5,
+            maximumEvents: 32,
+            sensitivity: 5
+        },
         // Anchura de los paneles laterales.
         libraryPanelWidth: 300,
         queuePanelWidth: 350,
@@ -337,6 +346,38 @@ export default class PlayerSettings {
                             ? Math.max(-12, Math.min(12, value))
                             : 0;
                     })
+                };
+
+                const savedEventDetection =
+                    this.#settings.eventDetectionOptions ?? {};
+                const defaultEventDetection =
+                    PlayerSettings.DEFAULT_SETTINGS.eventDetectionOptions;
+                const minimumSeparationSeconds = Number(
+                    savedEventDetection.minimumSeparationSeconds
+                );
+                const maximumEvents = Number(savedEventDetection.maximumEvents);
+                const sensitivity = Number(savedEventDetection.sensitivity);
+                this.#settings.eventDetectionOptions = {
+                    minimumSeparationSeconds:
+                        Number.isFinite(minimumSeparationSeconds) &&
+                        minimumSeparationSeconds >=
+                            PlayerSettings.EVENT_MIN_SEPARATION_RANGE[0] &&
+                        minimumSeparationSeconds <=
+                            PlayerSettings.EVENT_MIN_SEPARATION_RANGE[1]
+                            ? minimumSeparationSeconds
+                            : defaultEventDetection.minimumSeparationSeconds,
+                    maximumEvents:
+                        Number.isInteger(maximumEvents) &&
+                        maximumEvents >= PlayerSettings.EVENT_MAX_COUNT_RANGE[0] &&
+                        maximumEvents <= PlayerSettings.EVENT_MAX_COUNT_RANGE[1]
+                            ? maximumEvents
+                            : defaultEventDetection.maximumEvents,
+                    sensitivity:
+                        Number.isFinite(sensitivity) &&
+                        sensitivity >= PlayerSettings.EVENT_SENSITIVITY_RANGE[0] &&
+                        sensitivity <= PlayerSettings.EVENT_SENSITIVITY_RANGE[1]
+                            ? sensitivity
+                            : defaultEventDetection.sensitivity
                 };
 
                 if (
@@ -581,6 +622,49 @@ export default class PlayerSettings {
         }
 
         this.#settings.theme = value;
+        this.save();
+    }
+
+    /** Opciones para espaciar y limitar los eventos detectados por canción. */
+    get eventDetectionOptions() {
+        return { ...this.#settings.eventDetectionOptions };
+    }
+
+    set eventDetectionOptions(value) {
+        const minimumSeparationSeconds = value?.minimumSeparationSeconds;
+        const maximumEvents = value?.maximumEvents;
+        const sensitivity = value?.sensitivity;
+        if (
+            !Number.isFinite(minimumSeparationSeconds) ||
+            minimumSeparationSeconds <
+                PlayerSettings.EVENT_MIN_SEPARATION_RANGE[0] ||
+            minimumSeparationSeconds >
+                PlayerSettings.EVENT_MIN_SEPARATION_RANGE[1]
+        ) {
+            throw new RangeError(
+                `Separación entre eventos no válida: ${minimumSeparationSeconds}`
+            );
+        }
+        if (
+            !Number.isInteger(maximumEvents) ||
+            maximumEvents < PlayerSettings.EVENT_MAX_COUNT_RANGE[0] ||
+            maximumEvents > PlayerSettings.EVENT_MAX_COUNT_RANGE[1]
+        ) {
+            throw new RangeError(`Número máximo de eventos no válido: ${maximumEvents}`);
+        }
+        if (
+            !Number.isFinite(sensitivity) ||
+            sensitivity < PlayerSettings.EVENT_SENSITIVITY_RANGE[0] ||
+            sensitivity > PlayerSettings.EVENT_SENSITIVITY_RANGE[1]
+        ) {
+            throw new RangeError(`Sensibilidad no válida: ${sensitivity}`);
+        }
+
+        this.#settings.eventDetectionOptions = {
+            minimumSeparationSeconds,
+            maximumEvents,
+            sensitivity
+        };
         this.save();
     }
 

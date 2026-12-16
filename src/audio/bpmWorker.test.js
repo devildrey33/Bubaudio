@@ -45,3 +45,101 @@ test("detects events across the selected full-track segment", () => {
     assert.ok(result.events.length > 0);
     assert.ok(result.events.every(event => event.time >= 0 && event.time < 30));
 });
+
+test("detects distinct peaks over a sustained loud section", () => {
+    const peakIndices = [40, 90, 140, 190, 240, 290];
+    const smallPeakIndices = [65, 115, 165, 215, 265];
+    const intensityCurve = Array.from({ length: 360 }, (_, index) => ({
+        time: index / 10,
+        intensity: peakIndices.includes(index)
+            ? 1
+            : smallPeakIndices.includes(index)
+                ? 0.78
+                : 0.72
+    }));
+
+    const result = analyzeEventsFromFeatures(
+        intensityCurve,
+        new Float32Array(intensityCurve.length)
+    );
+
+    assert.equal(result.events.length, peakIndices.length);
+    for (const index of peakIndices) {
+        assert.ok(
+            result.events.some(event => Math.abs(event.time - index / 10) <= 0.1),
+            `missing event near ${index / 10}s`
+        );
+    }
+    for (const index of smallPeakIndices) {
+        assert.ok(
+            result.events.every(event => Math.abs(event.time - index / 10) > 0.1),
+            `unexpected event near ${index / 10}s`
+        );
+    }
+});
+
+test("applies configurable event spacing and maximum count", () => {
+    const peakIndices = [30, 50, 70, 90, 110, 130];
+    const intensityCurve = Array.from({ length: 180 }, (_, index) => ({
+        time: index / 10,
+        intensity: peakIndices.includes(index) ? 1 : 0.7
+    }));
+    const fluxByPoint = new Float32Array(intensityCurve.length);
+    const analyze = options => analyzeEventsFromFeatures(
+        intensityCurve,
+        fluxByPoint,
+        0,
+        null,
+        options
+    );
+
+    assert.equal(
+        analyze({
+            minimumSeparationSeconds: 1,
+            maximumEvents: 10
+        }).events.length,
+        6
+    );
+    assert.equal(
+        analyze({
+            minimumSeparationSeconds: 3.5,
+            maximumEvents: 10
+        }).events.length,
+        3
+    );
+    assert.equal(
+        analyze({
+            minimumSeparationSeconds: 1,
+            maximumEvents: 2
+        }).events.length,
+        2
+    );
+});
+
+test("increases detected events when sensitivity is raised", () => {
+    const strongPeakIndices = [50, 250];
+    const subtlePeakIndices = [150, 350];
+    const intensityCurve = Array.from({ length: 450 }, (_, index) => ({
+        time: index / 10,
+        intensity: strongPeakIndices.includes(index)
+            ? 0.95
+            : subtlePeakIndices.includes(index)
+                ? 0.85
+                : 0.7
+    }));
+    const fluxByPoint = new Float32Array(intensityCurve.length);
+    const detect = sensitivity => analyzeEventsFromFeatures(
+        intensityCurve,
+        fluxByPoint,
+        0,
+        null,
+        {
+            minimumSeparationSeconds: 1,
+            maximumEvents: 10,
+            sensitivity
+        }
+    );
+
+    assert.equal(detect(0).events.length, 2);
+    assert.equal(detect(5).events.length, 4);
+});

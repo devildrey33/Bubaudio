@@ -19,9 +19,14 @@ export default class OptionsPanel {
     #onMusicPathsChanged;
     #onRescanPath;
     #onCheckUpdates;
+    #onEventDetectionChanged;
     #overlay;
     #startupMode;
     #theme;
+    #eventSeparation;
+    #maximumEvents;
+    #eventSensitivity;
+    #eventSensitivityValue;
     #status;
     #closeButton;
     #saveButton;
@@ -37,15 +42,22 @@ export default class OptionsPanel {
         settings,
         onMusicPathsChanged,
         onRescanPath = null,
-        onCheckUpdates = null
+        onCheckUpdates = null,
+        onEventDetectionChanged = null
     ) {
         this.#settings = settings;
         this.#onMusicPathsChanged = onMusicPathsChanged;
         this.#onRescanPath = onRescanPath;
         this.#onCheckUpdates = onCheckUpdates;
+        this.#onEventDetectionChanged = onEventDetectionChanged;
         this.#overlay = document.getElementById("options-overlay");
         this.#startupMode = document.getElementById("startup-mode");
         this.#theme = document.getElementById("ui-theme");
+        this.#eventSeparation = document.getElementById("event-min-separation");
+        this.#maximumEvents = document.getElementById("event-maximum-count");
+        this.#eventSensitivity = document.getElementById("event-sensitivity");
+        this.#eventSensitivityValue =
+            document.getElementById("event-sensitivity-value");
         this.#status = document.getElementById("options-status");
         this.#closeButton = document.getElementById("options-close");
         this.#saveButton = document.getElementById("options-save");
@@ -56,6 +68,10 @@ export default class OptionsPanel {
             !this.#overlay ||
             !this.#startupMode ||
             !this.#theme ||
+            !this.#eventSeparation ||
+            !this.#maximumEvents ||
+            !this.#eventSensitivity ||
+            !this.#eventSensitivityValue ||
             !this.#status ||
             !this.#closeButton ||
             !this.#saveButton ||
@@ -81,6 +97,10 @@ export default class OptionsPanel {
         this.#theme.addEventListener("change", () => {
             document.documentElement.dataset.theme = this.#theme.value;
         });
+        this.#eventSensitivity.addEventListener("input", () => {
+            this.#eventSensitivityValue.value =
+                `${this.#eventSensitivity.value}%`;
+        });
         this.#updatesButton.addEventListener(
             "click",
             () => this.#checkForUpdates()
@@ -95,6 +115,13 @@ export default class OptionsPanel {
         this.#initialMusicPaths = this.#settings.musicPaths;
         this.#startupMode.value = this.#settings.startupMode;
         this.#theme.value = this.#settings.theme;
+        const eventDetectionOptions = this.#settings.eventDetectionOptions;
+        this.#eventSeparation.value =
+            eventDetectionOptions.minimumSeparationSeconds;
+        this.#maximumEvents.value = eventDetectionOptions.maximumEvents;
+        this.#eventSensitivity.value = eventDetectionOptions.sensitivity * 10;
+        this.#eventSensitivityValue.value =
+            `${this.#eventSensitivity.value}%`;
         document.documentElement.dataset.theme = this.#settings.theme;
         this.#status.textContent = "";
         this.#closeButton.hidden = required;
@@ -128,6 +155,14 @@ export default class OptionsPanel {
         this.#updateSaveButton();
 
         try {
+            this.#settings.eventDetectionOptions = {
+                minimumSeparationSeconds: Number(this.#eventSeparation.value),
+                maximumEvents: Number(this.#maximumEvents.value),
+                sensitivity: Number(this.#eventSensitivity.value) * 0.1
+            };
+            this.#onEventDetectionChanged?.(
+                this.#settings.eventDetectionOptions
+            );
             this.#settings.startupMode = this.#startupMode.value;
             this.#settings.theme = this.#theme.value;
 
@@ -204,6 +239,9 @@ export default class OptionsPanel {
         this.#closeButton.disabled = this.#saving;
         this.#startupMode.disabled = this.#saving;
         this.#theme.disabled = this.#saving;
+        this.#eventSeparation.disabled = this.#saving;
+        this.#maximumEvents.disabled = this.#saving;
+        this.#eventSensitivity.disabled = this.#saving;
         this.#musicPathsPanel.setDisabled(this.#saving);
     }
 }

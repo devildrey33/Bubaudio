@@ -126,6 +126,7 @@ Implementado:
 En desarrollo (TODO) : 
 ###BUG
 - [ ] Al hacer la lectura por partes los bpm tambien son variables en ciertos tramos de la cancion :/
+- [ ] TOCAT ELS COLLONS PUTO BARBA, el AC-DC que em va pasar el barba esta en wav pero son MP3 i la deteccio d'events en segon pla flipa.
 
 ###PRIORIDAD ALTA pero necesito entrenamiento
 - [ ] Visualizador de escenas complejas Threejs (Hasta que no termine el cursillo de TLS de Bruno simon mejor ni pensar en esto)

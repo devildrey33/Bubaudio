@@ -30,6 +30,12 @@ const KICK_MAX_HZ = 100;
 const ONSET_KICK_WEIGHT = 0.7;
 const ONSET_FLUX_WEIGHT = 0.3;
 const OCTAVE_RATIO = 0.7;
+const EVENT_CURVE_SAMPLE_RATE = 10;
+const DEFAULT_EVENT_DETECTION_OPTIONS = {
+    minimumSeparationSeconds: 3.5,
+    maximumEvents: 32,
+    sensitivity: 5
+};
 
 if (typeof self !== "undefined") self.onmessage = async (event) => {
     const {
@@ -40,7 +46,8 @@ if (typeof self !== "undefined") self.onmessage = async (event) => {
         intensityCurve,
         fluxByPoint,
         startSeconds,
-        endSeconds
+        endSeconds,
+        eventDetectionOptions
     } = event.data;
     if (type === "events") {
         try {
@@ -51,7 +58,8 @@ if (typeof self !== "undefined") self.onmessage = async (event) => {
                     intensityCurve,
                     fluxByPoint,
                     startSeconds,
-                    endSeconds
+                    endSeconds,
+                    eventDetectionOptions
                 )
             });
         } catch (err) {
@@ -82,7 +90,7 @@ if (typeof self !== "undefined") self.onmessage = async (event) => {
     if (type !== "analyze") return;
 
     try {
-        const result = analyze(samples, sampleRate);
+        const result = analyze(samples, sampleRate, eventDetectionOptions);
         self.postMessage({ type: "bpm", ...result });
     } catch (err) {
         self.postMessage({
@@ -174,7 +182,7 @@ function analyzeEnvelope(samples, sampleRate) {
 
 export { analyzeEnvelope, analyzeEventsFromFeatures };
 
-function analyze(mono, sampleRate) {
+function analyze(mono, sampleRate, eventDetectionOptions) {
     const length = mono.length;
     const intensityCurve = buildIntensityCurve(mono, sampleRate);
 
@@ -234,7 +242,11 @@ function analyze(mono, sampleRate) {
     normalize(kickEnv);
     normalize(flux);
     const fluxByPoint = aggregateFlux(flux, intensityCurve.length, sampleRate);
-    const events = detectEvents(intensityCurve, fluxByPoint);
+    const events = detectEvents(
+        intensityCurve,
+        fluxByPoint,
+        eventDetectionOptions
+    );
 
     // Envolvente de onset con attack/release.
     const envelope = new Float32Array(frameCount);
@@ -351,11 +363,14 @@ function aggregateFlux(flux, pointCount, sampleRate) {
     return fluxByPoint;
 }
 
-function detectEvents(curve, fluxByPoint) {
+function detectEvents(curve, fluxByPoint, eventDetectionOptions) {
     const events = [];
     const windowSize = 10;
     const localPeakRadius = 3;
-    const minimumSeparation = 80;
+    const options = normalizeEventDetectionOptions(eventDetectionOptions);
+    const minimumSeparation = Math.ceil(
+        options.minimumSeparationSeconds * EVENT_CURVE_SAMPLE_RATE
+    );
     const scores = new Float32Array(curve.length);
 
     for (let i = windowSize; i < curve.length - windowSize; i++) {
@@ -366,8 +381,15 @@ function detectEvents(curve, fluxByPoint) {
             after += curve[i + offset].intensity;
         }
         const energyChange = Math.abs(after - before) / windowSize;
-        scores[i] = Math.min(1, energyChange * 4) * 0.65 +
-            fluxByPoint[i] * 0.35;
+        const surroundingIntensity = (before + after) / (windowSize * 2);
+        const peakProminence = Math.max(
+            0,
+            curve[i].intensity - surroundingIntensity
+        );
+        const fluxScore = fluxByPoint[i] * 0.35;
+        const transitionScore = Math.min(1, energyChange * 4) * 0.65;
+        const peakScore = Math.min(1, peakProminence * 3) * 0.65;
+        scores[i] = Math.max(transitionScore, peakScore) + fluxScore;
     }
 
     let maxScore = 0;
@@ -376,10 +398,13 @@ function detectEvents(curve, fluxByPoint) {
     }
     if (maxScore === 0) return events;
 
+    const sensitivity = options.sensitivity / 100;
+    const minimumScore = 0.3 - sensitivity * 0.2;
+    const relativeScore = 0.6 - sensitivity * 0.3;
     const candidates = [];
     for (let i = windowSize; i < curve.length - windowSize; i++) {
         const score = scores[i];
-        if (score < Math.max(0.3, maxScore * 0.5)) continue;
+        if (score < Math.max(minimumScore, maxScore * relativeScore)) continue;
 
         let isLocalPeak = true;
         for (
@@ -404,7 +429,7 @@ function detectEvents(curve, fluxByPoint) {
             continue;
         }
         selected.push(candidate);
-        if (selected.length >= 24) break;
+        if (selected.length >= options.maximumEvents) break;
     }
 
     selected.sort((a, b) => a.index - b.index);
@@ -421,7 +446,8 @@ function analyzeEventsFromFeatures(
     intensityCurve,
     fluxByPoint,
     startSeconds = 0,
-    endSeconds = null
+    endSeconds = null,
+    eventDetectionOptions
 ) {
     if (
         !Array.isArray(intensityCurve) ||
@@ -469,8 +495,45 @@ function analyzeEventsFromFeatures(
 
     return {
         intensityCurve: segmentCurve,
-        events: detectEvents(segmentCurve, segmentFlux)
+        events: detectEvents(
+            segmentCurve,
+            segmentFlux,
+            eventDetectionOptions
+        )
     };
+}
+
+function normalizeEventDetectionOptions(options = {}) {
+    const minimumSeparationSeconds =
+        options.minimumSeparationSeconds ??
+        DEFAULT_EVENT_DETECTION_OPTIONS.minimumSeparationSeconds;
+    const maximumEvents =
+        options.maximumEvents ?? DEFAULT_EVENT_DETECTION_OPTIONS.maximumEvents;
+    const sensitivity =
+        options.sensitivity ?? DEFAULT_EVENT_DETECTION_OPTIONS.sensitivity;
+    if (
+        !Number.isFinite(minimumSeparationSeconds) ||
+        minimumSeparationSeconds < 0.5 ||
+        minimumSeparationSeconds > 30
+    ) {
+        throw new RangeError("Separación entre eventos no válida");
+    }
+    if (
+        !Number.isInteger(maximumEvents) ||
+        maximumEvents < 1 ||
+        maximumEvents > 100
+    ) {
+        throw new RangeError("Número máximo de eventos no válido");
+    }
+    if (
+        !Number.isFinite(sensitivity) ||
+        sensitivity < 0 ||
+        sensitivity > 10
+    ) {
+        throw new RangeError("Sensibilidad no válida");
+    }
+
+    return { minimumSeparationSeconds, maximumEvents, sensitivity };
 }
 
 function normalize(arr) {

@@ -338,12 +338,22 @@ html[data-theme="light"] .options-actions {
 html[data-theme="light"] #options-close,
 html[data-theme="light"] #startup-mode,
 html[data-theme="light"] #ui-theme,
+html[data-theme="light"] #event-min-separation,
+html[data-theme="light"] #event-maximum-count,
 html[data-theme="light"] .music-path-item,
 html[data-theme="light"] .music-path-remove,
 html[data-theme="light"] .music-path-rescan {
     color: var(--light-text);
     border-color: var(--light-border);
     background: var(--light-surface-raised);
+}
+
+html[data-theme="light"] #event-sensitivity {
+    accent-color: var(--light-accent);
+}
+
+html[data-theme="light"] #event-sensitivity-value {
+    color: var(--light-accent);
 }
 
 html[data-theme="light"] #startup-mode option,
