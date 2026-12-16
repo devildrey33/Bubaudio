@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "bubaudio"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "rustfft",
  "serde",

@@ -20,7 +20,7 @@ fn schedule_windows_shutdown() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let status = std::process::Command::new("shutdown.exe")
-            .args(["/s", "/t", "60"])
+            .args(["/s", "/t", "1"])
             .status()
             .map_err(|error| format!("No se pudo ejecutar shutdown.exe: {error}"))?;
 

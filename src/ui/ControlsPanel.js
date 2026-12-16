@@ -40,6 +40,11 @@ export default class PlayerControls {
 
     #volumeBar;
     #songTimeControl;
+    #shutdownOverlay;
+    #shutdownCountdown;
+    #shutdownCancelButton;
+    #shutdownInterval = null;
+    #shutdownResolve = null;
 
 
 
@@ -95,6 +100,11 @@ export default class PlayerControls {
         this.#btnRepeat = document.getElementById("btn-repeat");
 
         this.#volumeBar = document.getElementById("volume-bar");
+        this.#shutdownOverlay = document.getElementById("shutdown-overlay");
+        this.#shutdownCountdown =
+            document.getElementById("shutdown-countdown");
+        this.#shutdownCancelButton =
+            document.getElementById("shutdown-cancel");
 
     }
 
@@ -111,6 +121,10 @@ export default class PlayerControls {
         this.#btnNext.addEventListener("click", () => this.#onNext());
         this.#btnShuffle.addEventListener("click", () => this.#onShuffle());
         this.#btnRepeat.addEventListener("click", () => this.#openRepeatMenu());
+        this.#shutdownCancelButton.addEventListener(
+            "click",
+            () => this.#cancelWindowsShutdown()
+        );
 
         this.#player.addEventListener("shufflechange", () => {
             this.#settings.shuffle = this.#player.queue.shuffle;
@@ -488,26 +502,72 @@ export default class PlayerControls {
 
 
     async #scheduleWindowsShutdown() {
-        const confirmed = window.confirm(
-            "Windows se apagará en 60 segundos. Guarda tu trabajo antes de continuar."
-        );
+        const deadline = Date.now() + 60_000;
 
-        if (!confirmed) {
-            return;
-        }
+        this.#shutdownOverlay.hidden = false;
+        this.#shutdownCancelButton.disabled = false;
+        this.#shutdownCancelButton.textContent = "Cancelar apagado";
+        this.#shutdownCancelButton.focus();
 
+        await new Promise(resolve => {
+            let completed = false;
+            const finish = () => {
+                if (completed) {
+                    return;
+                }
+
+                completed = true;
+                if (this.#shutdownInterval !== null) {
+                    clearInterval(this.#shutdownInterval);
+                    this.#shutdownInterval = null;
+                }
+                this.#shutdownResolve = null;
+                this.#shutdownOverlay.hidden = true;
+                resolve();
+            };
+            const updateCountdown = () => {
+                const remaining = Math.max(
+                    0,
+                    Math.ceil((deadline - Date.now()) / 1000)
+                );
+                this.#shutdownCountdown.textContent =
+                    `Windows se apagará en ${remaining} segundo${remaining === 1 ? "" : "s"}.`;
+
+                if (remaining === 0) {
+                    if (this.#shutdownInterval !== null) {
+                        clearInterval(this.#shutdownInterval);
+                        this.#shutdownInterval = null;
+                    }
+                    this.#shutdownCancelButton.disabled = true;
+                    this.#shutdownCountdown.textContent =
+                        "Iniciando el apagado de Windows...";
+                    void this.#startWindowsShutdown(finish);
+                }
+            };
+
+            this.#shutdownResolve = finish;
+            this.#shutdownInterval = window.setInterval(updateCountdown, 250);
+            updateCountdown();
+        });
+    }
+
+
+    #cancelWindowsShutdown() {
+        this.#shutdownResolve?.();
+    }
+
+
+    async #startWindowsShutdown(finish) {
         try {
             await invoke("schedule_windows_shutdown");
-            this.#player.stop();
-            window.alert(
-                "Apagado programado para dentro de 60 segundos. Para cancelarlo, ejecuta «shutdown /a»."
-            );
+            finish();
         }
         catch (error) {
             console.error("No se pudo programar el apagado de Windows", error);
-            window.alert(
-                `No se pudo programar el apagado de Windows: ${String(error)}`
-            );
+            this.#shutdownCountdown.textContent =
+                `No se pudo programar el apagado de Windows: ${String(error)}`;
+            this.#shutdownCancelButton.disabled = false;
+            this.#shutdownCancelButton.textContent = "Cerrar";
         }
     }
 

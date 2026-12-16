@@ -20,6 +20,8 @@
     <link rel="stylesheet" href="./src/ui/libraryScanProgressPanel.css">
     <link rel="stylesheet" href="./src/ui/musicPathsSetupPanel.css">
     <link rel="stylesheet" href="./src/ui/optionsPanel.css">
+    <link rel="stylesheet" href="./src/ui/shutdownCountdownPanel.css">
+    <link rel="stylesheet" href="./src/ui/updateDialog.css">
     <link rel="stylesheet" href="./src/ui/themes.css">
     <link rel="stylesheet" href="./src/ui/panelResize.css">
     <link rel="stylesheet" href="./src/ui/volumePanel.css">
@@ -28,6 +30,44 @@
 </head>
 
 <body>
+
+    <dialog id="update-dialog"
+            class="update-dialog"
+            aria-labelledby="update-dialog-title"
+            aria-describedby="update-dialog-message">
+        <h2 id="update-dialog-title">Actualización disponible</h2>
+        <p id="update-dialog-message"></p>
+        <p id="update-dialog-notes" class="update-dialog-notes"></p>
+        <p id="update-dialog-status"
+           class="update-dialog-status"
+           role="status"
+           aria-live="polite"></p>
+        <div class="update-dialog-actions">
+            <button id="update-dialog-later" type="button">Más tarde</button>
+            <button id="update-dialog-install" type="button">Actualizar</button>
+            <button id="update-dialog-close" type="button" hidden>Cerrar</button>
+        </div>
+    </dialog>
+
+    <div id="shutdown-overlay" hidden>
+        <section class="shutdown-panel"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="shutdown-title">
+            <div class="shutdown-heading">
+                <span class="shutdown-icon" aria-hidden="true">⏻</span>
+                <div>
+                    <h2 id="shutdown-title">Apagado de Windows</h2>
+                    <p id="shutdown-countdown"
+                       role="status"
+                       aria-live="polite"></p>
+                </div>
+            </div>
+            <button id="shutdown-cancel" type="button">
+                Cancelar apagado
+            </button>
+        </section>
+    </div>
 
     <div class="window-edge-indicators" aria-hidden="true">
         <span class="window-edge-indicator window-edge-indicator-top"><span class="window-edge-icon">✦</span></span>

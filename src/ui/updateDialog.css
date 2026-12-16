@@ -1,0 +1,83 @@
+.update-dialog {
+    width: min(460px, calc(100vw - 32px));
+    max-height: min(80vh, 620px);
+    box-sizing: border-box;
+    padding: 24px;
+    overflow-y: auto;
+    border: 1px solid rgba(151, 170, 194, 0.28);
+    border-radius: 14px;
+    color: #e5eaf1;
+    background: #171c24;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+    font-family: "Segoe UI", sans-serif;
+}
+
+.update-dialog::backdrop {
+    background: rgba(5, 8, 12, 0.76);
+    backdrop-filter: blur(5px);
+}
+
+.update-dialog h2 {
+    margin: 0 0 12px;
+    color: #f3f6fa;
+    font-size: 19px;
+    font-weight: 650;
+}
+
+.update-dialog p {
+    margin: 0 0 12px;
+    color: #c3ceda;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.update-dialog .update-dialog-notes {
+    max-height: 30vh;
+    overflow-y: auto;
+    color: #9aa8b8;
+}
+
+.update-dialog .update-dialog-status {
+    color: #9dcaff;
+}
+
+.update-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.update-dialog-actions button {
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid rgba(151, 170, 194, 0.28);
+    border-radius: 8px;
+    color: #e5eaf1;
+    background: rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.update-dialog-actions button:hover:not(:disabled) {
+    border-color: rgba(121, 184, 255, 0.65);
+    background: rgba(77, 163, 255, 0.2);
+}
+
+.update-dialog-actions button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+.update-dialog-actions #update-dialog-install {
+    border-color: rgba(121, 184, 255, 0.48);
+    background: rgba(77, 163, 255, 0.18);
+}
+
+.update-dialog-actions button:focus-visible {
+    outline: 2px solid #79b8ff;
+    outline-offset: 2px;
+}
