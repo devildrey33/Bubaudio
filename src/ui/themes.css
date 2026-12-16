@@ -304,6 +304,18 @@ html[data-theme="light"] #random-list-tooltip-label {
     color: #1e6db4;
 }
 
+html[data-theme="light"] .random-list-tooltip-type {
+    color: var(--light-muted);
+}
+
+html[data-theme="light"] #random-list-tooltip-count {
+    color: var(--light-muted);
+}
+
+html[data-theme="light"] .random-list-tooltip-name {
+    color: #1e6db4;
+}
+
 html[data-theme="light"] #now-playing-album,
 html[data-theme="light"] .random-list-tooltip-title {
     color: var(--light-muted);

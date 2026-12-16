@@ -31,6 +31,16 @@
 
 <body>
 
+    <div id="shader-compile-overlay" hidden>
+        <div class="shader-compile-panel" role="status" aria-live="polite">
+            <span class="shader-compile-spinner" aria-hidden="true"></span>
+            <div>
+                <strong>Compilando shader</strong>
+                <span id="shader-compile-name"></span>
+            </div>
+        </div>
+    </div>
+
     <dialog id="update-dialog"
             class="update-dialog"
             aria-labelledby="update-dialog-title"
@@ -117,6 +127,7 @@
     <div id="random-list-tooltip" aria-live="polite">
         <div class="random-list-tooltip-title">Lista aleatoria generada</div>
         <div id="random-list-tooltip-label"></div>
+        <div id="random-list-tooltip-count"></div>
     </div>
 
     <!-- Panel de volumen (rueda del mouse) -->
@@ -233,7 +244,7 @@
                            type="range"
                            min="0"
                            max="100"
-                           step="5"
+                           step="1"
                            value="50">
                 </section>
                 <section class="options-section">

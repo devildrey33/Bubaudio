@@ -380,7 +380,10 @@ export default class Application {
         });        
 
         this.player.addEventListener("randomlistgenerated", (event) => {
-            this.randomListTooltip.show(event.detail.label);
+            this.randomListTooltip.show(
+                event.detail.label,
+                event.detail.count
+            );
         });
 
         this.#setupKeyboardShortcuts();

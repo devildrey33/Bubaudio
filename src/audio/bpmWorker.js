@@ -34,7 +34,7 @@ const EVENT_CURVE_SAMPLE_RATE = 10;
 const DEFAULT_EVENT_DETECTION_OPTIONS = {
     minimumSeparationSeconds: 3.5,
     maximumEvents: 32,
-    sensitivity: 5
+    sensitivity: 50
 };
 
 if (typeof self !== "undefined") self.onmessage = async (event) => {
@@ -528,7 +528,7 @@ function normalizeEventDetectionOptions(options = {}) {
     if (
         !Number.isFinite(sensitivity) ||
         sensitivity < 0 ||
-        sensitivity > 10
+        sensitivity > 100
     ) {
         throw new RangeError("Sensibilidad no válida");
     }

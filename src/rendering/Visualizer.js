@@ -58,6 +58,16 @@ export default class Visualizer {
     // Índice en shaders.shaders del fragment shader activo.
     #shaderIndex = 0;
 
+    // Elementos usados para informar al usuario durante la recompilación GLSL.
+    #compileOverlay;
+    #compileName;
+
+    // Evita ocultar el aviso hasta que el cambio de material se haya solicitado
+    // y se haya completado el primer render del nuevo programa.
+    #shaderCompilePending = false;
+    #shaderCompileReady = false;
+    #shaderChangeGeneration = 0;
+
 
     #mouse = new THREE.Vector2(0.5, 0.5);
     #mousePrevious = new THREE.Vector2(0.5, 0.5);
@@ -80,6 +90,8 @@ export default class Visualizer {
      */
     constructor(audio) {
         this.#audio = audio;
+        this.#compileOverlay = document.getElementById("shader-compile-overlay");
+        this.#compileName = document.getElementById("shader-compile-name");
         this.#createScene();
         this.#createTextures();
         this.#createUniforms();
@@ -381,6 +393,11 @@ export default class Visualizer {
 
         // Renderizado
         this.#renderer.render(this.#scene, this.#camera);
+        if (this.#shaderCompileReady) {
+            this.#shaderCompileReady = false;
+            this.#shaderCompilePending = false;
+            this.#hideCompileOverlay();
+        }
         requestAnimationFrame(this.#animate.bind(this));
     }
 
@@ -398,10 +415,57 @@ export default class Visualizer {
             return;
         }
 
-        this.#shaderIndex = index;
-        this.#material.fragmentShader = shaders.shaders[index].fragment;
-        this.#material.needsUpdate = true;
-        console.log("Shader:", shaders.shaders[index].name);
+        const shader = shaders.shaders[index];
+        const generation = ++this.#shaderChangeGeneration;
+
+        this.#showCompileOverlay(shader.name);
+        this.#shaderCompilePending = true;
+        this.#shaderCompileReady = false;
+
+        // Dos frames dan al navegador tiempo de pintar el aviso antes de que
+        // Three.js/WebGL entre en la compilación síncrona del shader.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (generation !== this.#shaderChangeGeneration) {
+                    return;
+                }
+
+                this.#shaderIndex = index;
+                this.#material.fragmentShader = shader.fragment;
+                this.#material.needsUpdate = true;
+                this.#shaderCompileReady = true;
+                console.log("Shader:", shader.name);
+            });
+        });
+    }
+
+
+    /**
+     * Muestra el aviso mientras Three.js prepara el nuevo programa GLSL.
+     *
+     * @private
+     */
+    #showCompileOverlay(name) {
+        if (!this.#compileOverlay) {
+            return;
+        }
+
+        if (this.#compileName) {
+            this.#compileName.textContent = name;
+        }
+        this.#compileOverlay.hidden = false;
+    }
+
+
+    /**
+     * Oculta el aviso después del primer render del nuevo programa.
+     *
+     * @private
+     */
+    #hideCompileOverlay() {
+        if (this.#compileOverlay) {
+            this.#compileOverlay.hidden = true;
+        }
     }
 
 

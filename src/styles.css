@@ -10,3 +10,62 @@ body {
 canvas {
   display: block;
 }
+
+#shader-compile-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+#shader-compile-overlay[hidden] {
+  display: none;
+}
+
+.shader-compile-panel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 230px;
+  padding: 18px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(20, 20, 24, 0.94);
+  color: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  font-family: system-ui, sans-serif;
+}
+
+.shader-compile-panel strong,
+.shader-compile-panel span {
+  display: block;
+}
+
+.shader-compile-panel strong {
+  font-size: 15px;
+}
+
+#shader-compile-name {
+  margin-top: 3px;
+  color: #bfc1c9;
+  font-size: 13px;
+}
+
+.shader-compile-spinner {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 3px solid rgba(255, 255, 255, 0.24);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: shader-compile-spin 0.8s linear infinite;
+}
+
+@keyframes shader-compile-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

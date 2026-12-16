@@ -72,7 +72,7 @@ export default class BpmAnalyzer {
     #eventDetectionOptions = {
         minimumSeparationSeconds: 3.5,
         maximumEvents: 32,
-        sensitivity: 5
+        sensitivity: 50
     };
 
     setEventDetectionOptions(options) {
@@ -98,7 +98,7 @@ export default class BpmAnalyzer {
         if (
             !Number.isFinite(sensitivity) ||
             sensitivity < 0 ||
-            sensitivity > 10
+            sensitivity > 100
         ) {
             throw new RangeError("Sensibilidad no válida");
         }

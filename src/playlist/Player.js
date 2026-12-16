@@ -353,10 +353,19 @@ export default class Player extends EventTarget {
             album: "Disco aleatorio",
             tracks50: "50 canciones aleatorias"
         };
+        const listName = mode === "artist"
+            ? tracks[0].artist
+            : mode === "album"
+                ? tracks[0].album
+                : "";
+        const label = listName
+            ? `${mode === "artist" ? "Grupo" : "Disco"}: ${listName}`
+            : labels[mode];
         this.dispatchEvent(new CustomEvent("randomlistgenerated", {
             detail: {
                 mode,
-                label: labels[mode]
+                label,
+                count: tracks.length
             }
         }));
     }

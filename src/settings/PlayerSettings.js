@@ -86,7 +86,8 @@ export default class PlayerSettings {
     static THEMES = ["dark", "light"];
     static EVENT_MIN_SEPARATION_RANGE = [0.5, 30];
     static EVENT_MAX_COUNT_RANGE = [1, 100];
-    static EVENT_SENSITIVITY_RANGE = [0, 10];
+    static EVENT_SENSITIVITY_RANGE = [0, 100];
+    static EVENT_SENSITIVITY_VERSION = 1;
 
     // Esquema base aplicado al iniciar, restablecer o completar ajustes antiguos.
     static DEFAULT_SETTINGS = {
@@ -108,8 +109,10 @@ export default class PlayerSettings {
         eventDetectionOptions: {
             minimumSeparationSeconds: 3.5,
             maximumEvents: 32,
-            sensitivity: 5
+            sensitivity: 50
         },
+        eventDetectionSensitivityVersion:
+            PlayerSettings.EVENT_SENSITIVITY_VERSION,
         // Anchura de los paneles laterales.
         libraryPanelWidth: 300,
         queuePanelWidth: 350,
@@ -357,6 +360,12 @@ export default class PlayerSettings {
                 );
                 const maximumEvents = Number(savedEventDetection.maximumEvents);
                 const sensitivity = Number(savedEventDetection.sensitivity);
+                const migratedSensitivity =
+                    storedSettings.eventDetectionSensitivityVersion ===
+                        PlayerSettings.EVENT_SENSITIVITY_VERSION ||
+                    sensitivity !== 5
+                        ? sensitivity
+                        : 50;
                 this.#settings.eventDetectionOptions = {
                     minimumSeparationSeconds:
                         Number.isFinite(minimumSeparationSeconds) &&
@@ -373,12 +382,14 @@ export default class PlayerSettings {
                             ? maximumEvents
                             : defaultEventDetection.maximumEvents,
                     sensitivity:
-                        Number.isFinite(sensitivity) &&
-                        sensitivity >= PlayerSettings.EVENT_SENSITIVITY_RANGE[0] &&
-                        sensitivity <= PlayerSettings.EVENT_SENSITIVITY_RANGE[1]
-                            ? sensitivity
+                        Number.isFinite(migratedSensitivity) &&
+                        migratedSensitivity >= PlayerSettings.EVENT_SENSITIVITY_RANGE[0] &&
+                        migratedSensitivity <= PlayerSettings.EVENT_SENSITIVITY_RANGE[1]
+                            ? migratedSensitivity
                             : defaultEventDetection.sensitivity
                 };
+                this.#settings.eventDetectionSensitivityVersion =
+                    PlayerSettings.EVENT_SENSITIVITY_VERSION;
 
                 if (
                     !Number.isInteger(this.#settings.libraryPanelWidth) ||
@@ -415,6 +426,8 @@ export default class PlayerSettings {
                 if (
                     !Array.isArray(storedSettings.musicPaths) ||
                     storedSettings.musicPath ||
+                    storedSettings.eventDetectionSensitivityVersion !==
+                        PlayerSettings.EVENT_SENSITIVITY_VERSION ||
                     JSON.stringify(storedSettings.musicPaths) !==
                         JSON.stringify(this.#settings.musicPaths)
                 ) {

@@ -254,35 +254,33 @@ export default class PlayerControls {
         }, [
             {
                 label: "Sin repetición",
-                icon: repeatMode === "none" && queueEndMode === null
-                    ? "✓"
-                    : "⏹",
+                icon: "⏹",
+                selected: repeatMode === "none" && queueEndMode === null,
                 action: () => this.#setPlaybackMode("none", false)
             },
             {
                 label: "Repetir cola",
-                icon: repeatMode === "queue" &&
-                    !shuffle
-                    ? "✓"
-                    : "🔁",
+                icon: "🔁",
+                selected: repeatMode === "queue" && !shuffle,
                 action: () => this.#setPlaybackMode("queue", false)
             },
             {
                 label: "Repetir + shuffle",
-                icon: repeatMode === "queue" && shuffle
-                    ? "✓"
-                    : "🔀",
+                icon: "🔀",
+                selected: repeatMode === "queue" && shuffle,
                 action: () => this.#setPlaybackMode("queue", true)
             },
             {
                 label: "Generar lista al terminar",
-                icon: ["artist", "album", "tracks50"].includes(queueEndMode)
-                    ? "✓"
-                    : "▤",
+                icon: "▤",
+                selected: ["artist", "album", "tracks50"].includes(
+                    queueEndMode
+                ),
                 children: [
                     {
                         label: "Grupo aleatorio",
-                        icon: queueEndMode === "artist" ? "✓" : "👥",
+                        icon: "👥",
+                        selected: queueEndMode === "artist",
                         disabled: this.#library.artistCount === 0,
                         action: () => this.#generateAfterQueue(
                             "artist",
@@ -292,7 +290,8 @@ export default class PlayerControls {
                     },
                     {
                         label: "Disco aleatorio",
-                        icon: queueEndMode === "album" ? "✓" : "💿",
+                        icon: "💿",
+                        selected: queueEndMode === "album",
                         disabled: this.#library.albumCount === 0,
                         action: () => this.#generateAfterQueue(
                             "album",
@@ -302,7 +301,8 @@ export default class PlayerControls {
                     },
                     {
                         label: "50 canciones aleatorias",
-                        icon: queueEndMode === "tracks50" ? "✓" : "🎵",
+                        icon: "🎵",
+                        selected: queueEndMode === "tracks50",
                         disabled: this.#library.trackCount === 0,
                         action: () => this.#generateAfterQueue(
                             "tracks50",
@@ -314,7 +314,8 @@ export default class PlayerControls {
             },
             {
                 label: "Apagar reproductor",
-                icon: queueEndMode === "closePlayer" ? "✓" : "⏻",
+                icon: "⏻",
+                selected: queueEndMode === "closePlayer",
                 action: () => this.#setQueueEndAction(
                     "closePlayer",
                     () => this.#closePlayer()
@@ -322,7 +323,8 @@ export default class PlayerControls {
             },
             {
                 label: "Apagar Windows...",
-                icon: queueEndMode === "shutdownWindows" ? "✓" : "🖥",
+                icon: "🖥",
+                selected: queueEndMode === "shutdownWindows",
                 action: () => this.#setQueueEndAction(
                     "shutdownWindows",
                     () => this.#scheduleWindowsShutdown()
@@ -451,9 +453,17 @@ export default class PlayerControls {
             startIndex,
             { preserveQueueEndMode: true }
         );
+        const listName = mode === "artist"
+            ? tracks[0].artist
+            : mode === "album"
+                ? tracks[0].album
+                : "";
+        const label = listName
+            ? `${mode === "artist" ? "Grupo" : "Disco"}: ${listName}`
+            : option.label;
         this.#player.dispatchEvent(new CustomEvent(
             "randomlistgenerated",
-            { detail: { mode, label: option.label } }
+            { detail: { mode, label, count: tracks.length } }
         ));
     }
 

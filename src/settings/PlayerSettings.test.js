@@ -16,27 +16,27 @@ test("persists event detection options and replaces invalid stored values", () =
         assert.deepEqual(settings.eventDetectionOptions, {
             minimumSeparationSeconds: 3.5,
             maximumEvents: 32,
-            sensitivity: 5
+            sensitivity: 50
         });
 
         settings.eventDetectionOptions = {
             minimumSeparationSeconds: 5,
             maximumEvents: 24,
-            sensitivity: 4
+            sensitivity: 75
         };
         const reloaded = new PlayerSettings();
         reloaded.load();
         assert.deepEqual(reloaded.eventDetectionOptions, {
             minimumSeparationSeconds: 5,
             maximumEvents: 24,
-            sensitivity: 4
+            sensitivity: 75
         });
 
         values.set(PlayerSettings.STORAGE_KEY, JSON.stringify({
             eventDetectionOptions: {
                 minimumSeparationSeconds: 0,
                 maximumEvents: 101,
-                sensitivity: 11
+                sensitivity: 101
             }
         }));
         const sanitized = new PlayerSettings();
@@ -44,8 +44,42 @@ test("persists event detection options and replaces invalid stored values", () =
         assert.deepEqual(sanitized.eventDetectionOptions, {
             minimumSeparationSeconds: 3.5,
             maximumEvents: 32,
-            sensitivity: 5
+            sensitivity: 50
         });
+    } finally {
+        if (previousStorage === undefined) {
+            delete globalThis.localStorage;
+        } else {
+            globalThis.localStorage = previousStorage;
+        }
+    }
+});
+
+test("migrates the previous default sensitivity from 5 to 50", () => {
+    const previousStorage = globalThis.localStorage;
+    const values = new Map([
+        [PlayerSettings.STORAGE_KEY, JSON.stringify({
+            eventDetectionOptions: {
+                minimumSeparationSeconds: 3.5,
+                maximumEvents: 32,
+                sensitivity: 5
+            }
+        })]
+    ]);
+    globalThis.localStorage = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value)
+    };
+
+    try {
+        const settings = new PlayerSettings();
+        settings.load();
+        assert.equal(settings.eventDetectionOptions.sensitivity, 50);
+        assert.equal(
+            JSON.parse(values.get(PlayerSettings.STORAGE_KEY))
+                .eventDetectionSensitivityVersion,
+            PlayerSettings.EVENT_SENSITIVITY_VERSION
+        );
     } finally {
         if (previousStorage === undefined) {
             delete globalThis.localStorage;

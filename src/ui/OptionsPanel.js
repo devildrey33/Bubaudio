@@ -119,7 +119,7 @@ export default class OptionsPanel {
         this.#eventSeparation.value =
             eventDetectionOptions.minimumSeparationSeconds;
         this.#maximumEvents.value = eventDetectionOptions.maximumEvents;
-        this.#eventSensitivity.value = eventDetectionOptions.sensitivity * 10;
+        this.#eventSensitivity.value = eventDetectionOptions.sensitivity;
         this.#eventSensitivityValue.value =
             `${this.#eventSensitivity.value}%`;
         document.documentElement.dataset.theme = this.#settings.theme;
@@ -158,7 +158,7 @@ export default class OptionsPanel {
             this.#settings.eventDetectionOptions = {
                 minimumSeparationSeconds: Number(this.#eventSeparation.value),
                 maximumEvents: Number(this.#maximumEvents.value),
-                sensitivity: Number(this.#eventSensitivity.value) * 0.1
+                sensitivity: Number(this.#eventSensitivity.value)
             };
             this.#onEventDetectionChanged?.(
                 this.#settings.eventDetectionOptions

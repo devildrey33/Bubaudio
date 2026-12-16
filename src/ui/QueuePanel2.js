@@ -401,9 +401,25 @@ export default class QueuePanel {
                 : 0;
 
             await this.#player.playQueue(tracks, startIndex);
+            const listName = mode === "artist"
+                ? tracks[0].artist
+                : mode === "album"
+                    ? tracks[0].album
+                    : "";
+            const generatedLabel = label === "Grupo aleatorio" && listName
+                ? `Grupo: ${listName}`
+                : label === "Disco aleatorio" && listName
+                    ? `Disco: ${listName}`
+                    : label;
             this.#player.dispatchEvent(new CustomEvent(
                 "randomlistgenerated",
-                { detail: { mode, label } }
+                {
+                    detail: {
+                        mode,
+                        label: generatedLabel,
+                        count: tracks.length
+                    }
+                }
             ));
         }
         catch (error) {

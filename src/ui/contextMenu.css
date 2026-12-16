@@ -54,6 +54,21 @@
     background: rgba(255, 255, 255, 0.12);
 }
 
+.context-menu-entry.selected > .context-menu-button {
+    background: linear-gradient(
+        90deg,
+        rgba(77, 163, 255, 0.3),
+        rgba(77, 163, 255, 0.08)
+    );
+    box-shadow: inset 3px 0 #79b8ff;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.context-menu-entry.selected > .context-menu-button .context-menu-icon {
+    filter: drop-shadow(0 0 5px rgba(121, 184, 255, 0.75));
+}
+
 .context-menu-button:disabled {
     color: #777;
     cursor: default;

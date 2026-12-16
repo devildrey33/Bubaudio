@@ -141,5 +141,5 @@ test("increases detected events when sensitivity is raised", () => {
     );
 
     assert.equal(detect(0).events.length, 2);
-    assert.equal(detect(5).events.length, 4);
+    assert.equal(detect(100).events.length, 4);
 });

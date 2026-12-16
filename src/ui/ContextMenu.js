@@ -223,9 +223,19 @@ export default class ContextMenu {
             );
         }
 
+        if (
+            item.selected !== undefined &&
+            typeof item.selected !== "boolean"
+        ) {
+            throw new TypeError(
+                `ContextMenu: selected de '${item.label}' debe ser boolean`
+            );
+        }
+
         const entry = document.createElement("div");
         entry.className = "context-menu-entry";
         entry.setAttribute("role", "none");
+        entry.classList.toggle("selected", Boolean(item.selected));
 
         const button = document.createElement("button");
         button.type = "button";
