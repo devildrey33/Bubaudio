@@ -67,6 +67,7 @@ html.window-activity-visible .window-edge-indicator-right {
 }
 
 html:has(#shader-trigger:hover) .window-edge-indicator-top,
+html:has(#shaderPanel:hover) .window-edge-indicator-top,
 html:has(#controls-trigger:hover) .window-edge-indicator-bottom,
 html:has(#controls-trigger.context-menu-open) .window-edge-indicator-bottom,
 html:has(#player-controls:hover) .window-edge-indicator-bottom,

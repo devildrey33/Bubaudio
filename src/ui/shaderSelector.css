@@ -116,7 +116,9 @@
     color: #e5eaf1;
 }
 
-#shader-trigger:hover #shaderPanel {
+#shader-trigger:hover #shaderPanel,
+#shaderPanel:hover,
+#shaderPanel:focus-within {
     transform: translate(-50%, 0);
     opacity: 1;
     pointer-events: auto;

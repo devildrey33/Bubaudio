@@ -19,6 +19,13 @@ canvas {
   place-items: center;
   background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 160ms ease 250ms;
+  will-change: opacity;
+}
+
+#shader-compile-overlay.shader-compile-visible {
+  opacity: 1;
 }
 
 #shader-compile-overlay[hidden] {

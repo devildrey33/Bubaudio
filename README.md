@@ -13,7 +13,7 @@ Estoy utilizando herramientas de inteligencia artificial (IA) como apoyo para de
 ## Descarga
 
 Puedes descargar el instalador de Bubaudio en formato zip, el cual incluye un modulo de instalación <b>M</b>icro<b>S</b>oft <b>I</b>nstaller
-- [Bubaudio 0.8.5 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/v0.8.3/Bubaudio_0.8.5_x64_en-US.msi)
+- [Bubaudio 0.8.6 para Windows (x64)](https://github.com/devildrey33/Bubaudio/releases/download/v0.8.3/Bubaudio_0.8.6_x64_en-US.msi)
 
 ![Bubaudio1](docs/Bubaudio.png)
 

@@ -1,6 +1,6 @@
 [package]
 name = "bubaudio"
-version = "0.8.6"
+version = "0.8.61"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"

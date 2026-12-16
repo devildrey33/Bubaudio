@@ -44,7 +44,7 @@ uniform float uEventScore;
 #define CAMERA_EIGHT_VERTICAL_SCALE 0.50
 #define CAMERA_PASS_OFFSET_X 0.0
 #define CAMERA_PASS_OFFSET_Y 0.0
-#define CAMERA_DISTANCE 25.0
+#define CAMERA_DISTANCE 15.0
 #define CAMERA_HEIGHT 0.0
 #define CAMERA_ROLL_SPEED 0.135
 
@@ -1579,7 +1579,7 @@ void main()
         cameraDistance
     );
 
-    vec3 blackHolePosition = vec3(0.1, 0.1, 0.0);
+    vec3 blackHolePosition = vec3(0.0, 0.0, 0.0);
 
     vec3 cameraForward = normalize(blackHolePosition - cameraPos);
     vec3 worldUp = vec3(0.0, 1.0, 0.0);

@@ -55,7 +55,7 @@ export default class Visualizer {
     // Contador incremental enviado al shader; no es una medida de tiempo.
     #frame = 0;
 
-    // Índice en shaders.shaders del fragment shader activo.
+    // Índice en shaders.shaders del fragment shader seleccionado.
     #shaderIndex = 0;
 
     // Elementos usados para informar al usuario durante la recompilación GLSL.
@@ -67,6 +67,7 @@ export default class Visualizer {
     #shaderCompilePending = false;
     #shaderCompileReady = false;
     #shaderChangeGeneration = 0;
+    #compileOverlayFrame = null;
 
 
     #mouse = new THREE.Vector2(0.5, 0.5);
@@ -411,16 +412,23 @@ export default class Visualizer {
      * @param {number} index Índice del shader que se activará.
      */
     setShader(index = 0) {
-        if (index < 0 || index >= shaders.shaders.length) {
+        const shaderIndex = Number(index);
+
+        if (
+            !Number.isInteger(shaderIndex) ||
+            shaderIndex < 0 ||
+            shaderIndex >= shaders.shaders.length
+        ) {
             return;
         }
 
-        const shader = shaders.shaders[index];
+        const shader = shaders.shaders[shaderIndex];
         const generation = ++this.#shaderChangeGeneration;
 
-        this.#showCompileOverlay(shader.name);
+        this.#shaderIndex = shaderIndex;
         this.#shaderCompilePending = true;
         this.#shaderCompileReady = false;
+        this.#showCompileOverlay(shader.name);
 
         // Dos frames dan al navegador tiempo de pintar el aviso antes de que
         // Three.js/WebGL entre en la compilación síncrona del shader.
@@ -430,7 +438,6 @@ export default class Visualizer {
                     return;
                 }
 
-                this.#shaderIndex = index;
                 this.#material.fragmentShader = shader.fragment;
                 this.#material.needsUpdate = true;
                 this.#shaderCompileReady = true;
@@ -454,6 +461,16 @@ export default class Visualizer {
             this.#compileName.textContent = name;
         }
         this.#compileOverlay.hidden = false;
+        this.#compileOverlay.classList.remove("shader-compile-visible");
+        if (this.#compileOverlayFrame !== null) {
+            cancelAnimationFrame(this.#compileOverlayFrame);
+        }
+        this.#compileOverlayFrame = requestAnimationFrame(() => {
+            this.#compileOverlayFrame = null;
+            if (this.#shaderCompilePending) {
+                this.#compileOverlay.classList.add("shader-compile-visible");
+            }
+        });
     }
 
 
@@ -464,6 +481,11 @@ export default class Visualizer {
      */
     #hideCompileOverlay() {
         if (this.#compileOverlay) {
+            if (this.#compileOverlayFrame !== null) {
+                cancelAnimationFrame(this.#compileOverlayFrame);
+                this.#compileOverlayFrame = null;
+            }
+            this.#compileOverlay.classList.remove("shader-compile-visible");
             this.#compileOverlay.hidden = true;
         }
     }
