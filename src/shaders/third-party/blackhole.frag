@@ -6,11 +6,13 @@
  *
  * UNIVERSES:
  * 0 — Original cosmic
- * 1 — Celestial
- * 2 — Emerald Crystal Architecture
- * 3 — Magma
+ * 1 — Emerald Crystal Architecture
+ * 2 — Magma
  *
- * Camera sequence: 0 -> 1 -> 2 -> 3 -> 0
+ * Universe sequence: 0 -> 1 -> 0 -> 2 -> repeat
+ * Camera performs a continuous 3D orbit around the black hole.
+ * Orbit distance and all camera macros are user-configurable below.
+ * Camera orientation blends its reference-up axis smoothly to avoid sudden flips.
  */
 
 precision highp float;
@@ -39,14 +41,13 @@ uniform float uEventScore;
 #define _Steps 12.
 #define _Size 0.3
 
-#define CAMERA_EIGHT_SPEED 0.18
-#define CAMERA_EIGHT_RADIUS 12.0
-#define CAMERA_EIGHT_VERTICAL_SCALE 0.50
-#define CAMERA_PASS_OFFSET_X 0.0
-#define CAMERA_PASS_OFFSET_Y 0.0
-#define CAMERA_DISTANCE 15.0
-#define CAMERA_HEIGHT 0.0
-#define CAMERA_ROLL_SPEED 0.135
+#define UNIVERSE_CYCLE_SPEED 0.08
+#define CAMERA_ORBIT_MIN_DISTANCE 5.5
+#define CAMERA_ORBIT_MAX_DISTANCE 22.0
+#define CAMERA_ORBIT_DISTANCE_SPEED 0.12
+#define CAMERA_ORBIT_X_SPEED 0.19
+#define CAMERA_ORBIT_Y_SPEED 0.27
+#define CAMERA_ORBIT_Z_SPEED 0.11
 
 #define CAMERA_EVENT_ROTATION_DEGREES 360.0
 #define CAMERA_EVENT_ROTATION_DURATION 0.25
@@ -72,24 +73,19 @@ uniform float uEventScore;
 #define U0_DISK_HIHAT_BRIGHTNESS_GAIN 0.75
 #define U0_DISK_HIHAT_SPEED 18.0
 
-#define U1_HIHAT_NEBULA_GAIN 5.5
-#define U1_VOICE_STAR_GAIN 0.6
-#define U1_DISK_HIHAT_BRIGHTNESS_GAIN 0.75
-#define U1_DISK_HIHAT_SPEED 18.0
+#define U1_HIHAT_EDGE_GAIN 1.5
+#define U1_VOICE_FACET_GAIN 1.8
+#define U1_KICK_DEFORM 0.16
+#define U1_SNARE_FRACTURE_GAIN 2.2
+#define U1_DISK_HIHAT_BRIGHTNESS_GAIN 0.85
+#define U1_DISK_HIHAT_SPEED 20.0
 
-#define U2_HIHAT_EDGE_GAIN 1.5
-#define U2_VOICE_FACET_GAIN 1.8
-#define U2_KICK_DEFORM 0.16
-#define U2_SNARE_FRACTURE_GAIN 2.2
-#define U2_DISK_HIHAT_BRIGHTNESS_GAIN 0.85
-#define U2_DISK_HIHAT_SPEED 20.0
-
-#define U3_KICK_EXPLOSION_GAIN 2.2
-#define U3_SNARE_SHOCK_GAIN 1.7
-#define U3_HIHAT_EMBER_GAIN 2.5
-#define U3_VOICE_LAVA_GAIN 1.8
-#define U3_DISK_HIHAT_BRIGHTNESS_GAIN 0.70
-#define U3_DISK_HIHAT_SPEED 24.0
+#define U2_KICK_EXPLOSION_GAIN 2.2
+#define U2_SNARE_SHOCK_GAIN 1.7
+#define U2_HIHAT_EMBER_GAIN 2.5
+#define U2_VOICE_LAVA_GAIN 1.8
+#define U2_DISK_HIHAT_BRIGHTNESS_GAIN 0.70
+#define U2_DISK_HIHAT_SPEED 24.0
 
 // ============================================================================
 // MAGMA
@@ -105,7 +101,7 @@ uniform float uEventScore;
 #define MAGMA_EXPLOSION_SCALE 5.0
 #define MAGMA_EXPLOSION_GLOW 0.35
 
-#define MAGMA_OVERALL_BRIGHTNESS 0.80
+#define MAGMA_OVERALL_BRIGHTNESS 0.080
 #define MAGMA_EMBER_BRIGHTNESS 0.75
 
 // ============================================================================
@@ -130,16 +126,6 @@ uniform float uEventScore;
 #define BLACK_STAR_SIZE_MAX 0.110
 #define BLACK_STAR_GLOW 0.25
 
-#define WHITE_STAR_THRESHOLD 0.972
-#define WHITE_STAR_GRID_SCALE 190.0
-#define WHITE_STAR_SIZE_MIN 0.13
-#define WHITE_STAR_SIZE_MAX 0.22
-#define WHITE_STAR_GLOW 0.55
-#define WHITE_BG_BRIGHTNESS 0.90
-#define WHITE_NEBULA_INTENSITY 0.82
-#define WHITE_STAR_HALO 0.28
-#define WHITE_STAR_CORE 1.0
-
 // ============================================================================
 // EMERALD CRYSTAL ARCHITECTURE
 // ============================================================================
@@ -158,6 +144,7 @@ uniform float uEventScore;
 #define EMERALD_EDGE_CORE 0.010
 
 #define EMERALD_BACKGROUND 0.012
+#define EMERALD_OVERALL_BRIGHTNESS 0.055
 
 #define EMERALD_BACK_STRENGTH 0.85
 #define EMERALD_MID_STRENGTH 0.95
@@ -375,80 +362,6 @@ vec3 universe0(vec3 ray)
 }
 
 // ============================================================================
-// UNIVERSE 1 — CELESTIAL
-// ============================================================================
-
-vec3 universe1(vec3 ray)
-{
-    vec3 nebulae;
-    vec3 stars;
-
-    calculateSpace(
-        ray,
-        WHITE_STAR_THRESHOLD,
-        WHITE_STAR_GRID_SCALE,
-        WHITE_STAR_SIZE_MIN,
-        WHITE_STAR_SIZE_MAX,
-        WHITE_STAR_GLOW,
-        nebulae,
-        stars
-    );
-
-    nebulae *= 1.0 + clamp(uHiHatPeak, 0.0, 1.0) * U1_HIHAT_NEBULA_GAIN;
-
-    float nebulaMaximum = max(max(nebulae.r, nebulae.g), nebulae.b);
-    float nebulaLevel = clamp(nebulaMaximum / (NEBULA_INTENSITY * 0.30), 0.0, 1.0);
-
-    float cloudDensity = smoothstep(0.08, 0.72, nebulaLevel);
-    cloudDensity *= WHITE_NEBULA_INTENSITY;
-
-    vec3 nebulaTint = nebulae / max(nebulaMaximum, 0.00001);
-
-    vec3 pastelColor = vec3(0.72, 0.70, 0.88);
-    pastelColor = mix(pastelColor, vec3(0.62, 0.76, 0.96),
-        smoothstep(0.20, 0.70, nebulaTint.b));
-    pastelColor = mix(pastelColor, vec3(0.58, 0.88, 0.89),
-        smoothstep(0.35, 0.85, nebulaTint.g));
-    pastelColor = mix(pastelColor, vec3(0.96, 0.68, 0.82),
-        smoothstep(0.40, 0.85, nebulaTint.r));
-
-    vec3 celestialColor = vec3(
-        WHITE_BG_BRIGHTNESS,
-        WHITE_BG_BRIGHTNESS + 0.005,
-        WHITE_BG_BRIGHTNESS + 0.025
-    );
-
-    celestialColor = mix(celestialColor, pastelColor, cloudDensity * 0.68);
-
-    float cloudCore = smoothstep(0.48, 0.95, nebulaLevel);
-    celestialColor += pastelColor * cloudCore * 0.075;
-    celestialColor += vec3(0.012, 0.009, 0.025) * cloudDensity;
-
-    stars *= 1.0 + clamp(uVoicePeak, 0.0, 1.0) * U1_VOICE_STAR_GAIN;
-
-    float starIntensity = max(max(stars.r, stars.g), stars.b);
-    float starHaloMask = smoothstep(0.008, 0.20, starIntensity);
-
-    celestialColor = mix(
-        celestialColor,
-        vec3(0.67, 0.76, 0.96),
-        starHaloMask * WHITE_STAR_HALO
-    );
-
-    float starCoreMask = smoothstep(0.35, 0.85, starIntensity);
-
-    celestialColor = mix(
-        celestialColor,
-        vec3(0.018, 0.035, 0.095),
-        starCoreMask * WHITE_STAR_CORE
-    );
-
-    celestialColor = clamp(celestialColor, 0.0, 1.0);
-
-    return pow(max(celestialColor, vec3(0.0)), vec3(1.6666667));
-}
-
-// ============================================================================
 // EMERALD — VORONOI
 // ============================================================================
 
@@ -580,8 +493,8 @@ vec3 emeraldCrystalEdges(
     float snare = clamp(uSnarePeak, 0.0, 1.0);
 
     float audioBoost = 1.0
-        + hiHat * U2_HIHAT_EDGE_GAIN
-        + snare * U2_SNARE_FRACTURE_GAIN * 0.25;
+        + hiHat * U1_HIHAT_EDGE_GAIN
+        + snare * U1_SNARE_FRACTURE_GAIN * 0.25;
 
     float fracture = 1.0 + snare * 1.3
         * smoothstep(0.015, 0.12, edgeDistance);
@@ -633,7 +546,7 @@ vec3 emeraldLayer(
     );
 
     plate += glassColor * facetLight
-        * voice * U2_VOICE_FACET_GAIN * 0.22
+        * voice * U1_VOICE_FACET_GAIN * 0.22
         * plateAlpha;
 
     return plate * strength + edges;
@@ -738,7 +651,7 @@ vec3 emeraldTiles(vec2 uv, out float panelCoverage)
     );
 
     color += vec3(0.015, 0.20, 0.065)
-        * internalLight * voice * U2_VOICE_FACET_GAIN;
+        * internalLight * voice * U1_VOICE_FACET_GAIN;
 
     color += vec3(0.008, 0.09, 0.025) * kick * 0.35;
 
@@ -754,7 +667,7 @@ vec3 emeraldTiles(vec2 uv, out float panelCoverage)
 // UNIVERSE 2 — EMERALD TRIPLANAR PROJECTION
 // ============================================================================
 
-vec3 universe2(vec3 ray, out float panelCoverage)
+vec3 universe1(vec3 ray, out float panelCoverage)
 {
     ray = normalize(ray);
 
@@ -783,7 +696,7 @@ vec3 universe2(vec3 ray, out float panelCoverage)
         + coverageY * weights.y
         + coverageZ * weights.z;
 
-    return tiles;
+    return tiles * EMERALD_OVERALL_BRIGHTNESS;
 }
 
 // ============================================================================
@@ -900,7 +813,7 @@ vec3 magmaEmbers(vec2 uv)
             );
 
             float intensity = (core + halo * 0.35) * flicker * presence;
-            intensity *= 1.0 + hiHat * U3_HIHAT_EMBER_GAIN;
+            intensity *= 1.0 + hiHat * U2_HIHAT_EMBER_GAIN;
 
             embers += emberColor * intensity;
         }
@@ -947,7 +860,7 @@ vec3 magmaExplosions(vec2 uv)
 
         result += vec3(1.0, 0.12, 0.008)
             * explosion
-            * (0.25 + kick * U3_KICK_EXPLOSION_GAIN);
+            * (0.25 + kick * U2_KICK_EXPLOSION_GAIN);
     }
 
     float pulse = fract(uTime * 0.55);
@@ -958,7 +871,7 @@ vec3 magmaExplosions(vec2 uv)
     shock *= 1.0 - smoothstep(0.78, 1.0, pulse);
 
     result += vec3(1.0, 0.32, 0.045)
-        * shock * snare * U3_SNARE_SHOCK_GAIN;
+        * shock * snare * U2_SNARE_SHOCK_GAIN;
 
     return result;
 }
@@ -984,7 +897,7 @@ vec3 magmaSurface(vec2 uv)
     vec3 color = clouds;
 
     color += crackColor * cracks * MAGMA_CRACK_INTENSITY;
-    color *= 1.0 + voice * U3_VOICE_LAVA_GAIN * 0.45;
+    color *= 1.0 + voice * U2_VOICE_LAVA_GAIN * 0.45;
     color += magmaExplosions(uv) * kick;
     color += magmaEmbers(uv) * MAGMA_EMBER_BRIGHTNESS;
 
@@ -995,7 +908,7 @@ vec3 magmaSurface(vec2 uv)
 // UNIVERSE 3 — MAGMA TRIPLANAR
 // ============================================================================
 
-vec3 universe3(vec3 ray)
+vec3 universe2(vec3 ray)
 {
     ray = normalize(ray);
 
@@ -1026,60 +939,66 @@ vec3 universeByIndex(
         return universe0(ray);
 
     if(index < 1.5)
-        return universe1(ray);
-
-    if(index < 2.5)
     {
-        panelColor = universe2(ray, panelMask);
+        panelColor = universe1(ray, panelMask);
         return panelColor;
     }
 
-    return universe3(ray);
+    return universe2(ray);
 }
 
 // ============================================================================
 // SHARED UNIVERSE TIMING
+// Sequence: Original -> Emerald -> Original -> Magma -> repeat.
 // ============================================================================
+
+float universeSequenceIndex(float stage)
+{
+    float slot = mod(stage, 4.0);
+
+    if(slot < 0.5)
+        return 0.0; // Original
+
+    if(slot < 1.5)
+        return 1.0; // Emerald
+
+    if(slot < 2.5)
+        return 0.0; // Original again
+
+    return 2.0;     // Magma
+}
 
 void universeState(
     float cameraPhase,
     out float previous,
     out float current,
     out float blend,
-    out float celestialMix,
     out float emeraldMix,
     out float magmaMix
 )
 {
     float sequence = (cameraPhase + 1.57079632679) / 3.14159265359;
-    float segment = mod(floor(sequence), 4.0);
+    float stage = floor(sequence);
     float transition = fract(sequence);
 
     blend = smoothstep(0.0, UNIVERSE_TRANSITION_WIDTH, transition);
 
-    previous = mod(segment + 3.0, 4.0);
-    current = segment;
+    previous = universeSequenceIndex(mod(stage + 3.0, 4.0));
+    current = universeSequenceIndex(stage);
 
-    celestialMix = 0.0;
     emeraldMix = 0.0;
     magmaMix = 0.0;
 
     if(previous > 0.5 && previous < 1.5)
-        celestialMix += 1.0 - blend;
-
-    if(current > 0.5 && current < 1.5)
-        celestialMix += blend;
-
-    if(previous > 1.5 && previous < 2.5)
         emeraldMix += 1.0 - blend;
 
-    if(current > 1.5 && current < 2.5)
+    if(current > 0.5 && current < 1.5)
         emeraldMix += blend;
 
-    if(previous > 2.5)
+    if(previous > 1.5)
         magmaMix += 1.0 - blend;
 
-    if(current > 2.5)
+    if(current > 1.5)
         magmaMix += blend;
 }
 
@@ -1091,7 +1010,6 @@ void universeState(
 vec3 calculateUniverse(
     vec3 ray,
     float cameraPhase,
-    out float celestialMix,
     out float emeraldMix,
     out float magmaMix
 )
@@ -1105,7 +1023,6 @@ vec3 calculateUniverse(
         previous,
         current,
         blend,
-        celestialMix,
         emeraldMix,
         magmaMix
     );
@@ -1151,14 +1068,12 @@ vec3 calculateUniverse(
 
 vec4 background(vec3 ray, float cameraPhase)
 {
-    float celestialMix;
     float emeraldMix;
     float magmaMix;
 
     vec3 color = calculateUniverse(
         ray,
         cameraPhase,
-        celestialMix,
         emeraldMix,
         magmaMix
     );
@@ -1235,7 +1150,6 @@ vec4 raymarchDisk(
     vec3 ray,
     vec3 zeroPos,
     float speed,
-    float celestialMix,
     float emeraldMix,
     float magmaMix
 )
@@ -1280,19 +1194,6 @@ vec4 raymarchDisk(
     );
     originalInside *= 1.25;
 
-    vec3 celestialInside = mix(
-        vec3(0.035, 0.22, 1.0),
-        vec3(0.004, 0.018, 0.16),
-        disMix
-    );
-
-    celestialInside *= mix(
-        vec3(0.10, 0.28, 0.85),
-        vec3(0.30, 0.75, 2.2),
-        redShift
-    );
-    celestialInside *= 1.35;
-
     vec3 emeraldInside = mix(
         vec3(0.12, 1.0, 0.42),
         vec3(0.005, 0.075, 0.035),
@@ -1319,11 +1220,10 @@ vec4 raymarchDisk(
     );
     magmaInside *= 1.20;
 
-    float celestialWeight = clamp(celestialMix, 0.0, 1.0);
     float emeraldWeight = clamp(emeraldMix, 0.0, 1.0);
     float magmaWeight = clamp(magmaMix, 0.0, 1.0);
 
-    vec3 insideCol = mix(originalInside, celestialInside, celestialWeight);
+    vec3 insideCol = originalInside;
     insideCol = mix(insideCol, emeraldInside, emeraldWeight);
     insideCol = mix(insideCol, magmaInside, magmaWeight);
 
@@ -1347,15 +1247,8 @@ vec4 raymarchDisk(
         1.0 + pulse2 * hiHat * U2_DISK_HIHAT_BRIGHTNESS_GAIN
     );
 
-    float pulse3 = sin(uTime * U3_DISK_HIHAT_SPEED);
-    float diskBrightness3 = max(
-        0.15,
-        1.0 + pulse3 * hiHat * U3_DISK_HIHAT_BRIGHTNESS_GAIN
-    );
-
-    float diskBrightness = mix(diskBrightness0, diskBrightness1, celestialWeight);
-    diskBrightness = mix(diskBrightness, diskBrightness2, emeraldWeight);
-    diskBrightness = mix(diskBrightness, diskBrightness3, magmaWeight);
+    float diskBrightness = mix(diskBrightness0, diskBrightness1, emeraldWeight);
+    diskBrightness = mix(diskBrightness, diskBrightness2, magmaWeight);
 
     insideCol *= diskBrightness;
 
@@ -1560,36 +1453,75 @@ void main()
         1.0 + snareExpansion
     );
 
-    float cameraPhase = uTime * CAMERA_EIGHT_SPEED;
+    float cameraPhase = uTime * UNIVERSE_CYCLE_SPEED;
 
-    float sinPhase = sin(cameraPhase);
-    float cosPhase = cos(cameraPhase);
+    // Continuous 3D orbit: sequential rotations around X, Y and Z.
+    float orbitTime = uTime;
+    float orbitDistance = mix(
+        CAMERA_ORBIT_MIN_DISTANCE,
+        CAMERA_ORBIT_MAX_DISTANCE,
+        0.5 + 0.5 * sin(orbitTime * CAMERA_ORBIT_DISTANCE_SPEED)
+    );
 
-    float cameraDistance = CAMERA_DISTANCE * cosPhase;
-    float orbitX = CAMERA_EIGHT_RADIUS * sinPhase * cosPhase;
+    vec3 cameraOffset = vec3(0.0, 0.0, orbitDistance);
 
-    float orbitY = CAMERA_EIGHT_RADIUS
-        * CAMERA_EIGHT_VERTICAL_SCALE
-        * sin(2.0 * cameraPhase)
-        * cosPhase;
+    float angleX = orbitTime * CAMERA_ORBIT_X_SPEED;
+    float angleY = orbitTime * CAMERA_ORBIT_Y_SPEED;
+    float angleZ = orbitTime * CAMERA_ORBIT_Z_SPEED;
 
-    vec3 cameraPos = vec3(
-        orbitX + CAMERA_PASS_OFFSET_X,
-        CAMERA_HEIGHT + orbitY + CAMERA_PASS_OFFSET_Y,
-        cameraDistance
+    float cosX = cos(angleX);
+    float sinX = sin(angleX);
+    cameraOffset = vec3(
+        cameraOffset.x,
+        cameraOffset.y * cosX - cameraOffset.z * sinX,
+        cameraOffset.y * sinX + cameraOffset.z * cosX
+    );
+
+    float cosY = cos(angleY);
+    float sinY = sin(angleY);
+    cameraOffset = vec3(
+        cameraOffset.x * cosY + cameraOffset.z * sinY,
+        cameraOffset.y,
+        -cameraOffset.x * sinY + cameraOffset.z * cosY
+    );
+
+    float cosZ = cos(angleZ);
+    float sinZ = sin(angleZ);
+    cameraOffset = vec3(
+        cameraOffset.x * cosZ - cameraOffset.y * sinZ,
+        cameraOffset.x * sinZ + cameraOffset.y * cosZ,
+        cameraOffset.z
     );
 
     vec3 blackHolePosition = vec3(0.0, 0.0, 0.0);
+    vec3 cameraPos = blackHolePosition + cameraOffset;
 
     vec3 cameraForward = normalize(blackHolePosition - cameraPos);
-    vec3 worldUp = vec3(0.0, 1.0, 0.0);
 
-    vec3 cameraRight = normalize(cross(cameraForward, worldUp));
-    vec3 cameraUp = normalize(cross(cameraRight, cameraForward));
+    // Smoothly blend the reference-up axis near the vertical directions.
+    // This avoids the abrupt Y/Z reference switch that caused visible jumps.
+    float verticalBlend = smoothstep(
+        0.82,
+        0.96,
+        abs(cameraForward.y)
+    );
 
-    // Both camera rotations share the local Z axis, so their angles add.
-    float eventRotation = cameraEventRotation();
-    float cameraRollZ = uTime * CAMERA_ROLL_SPEED + eventRotation;
+    vec3 referenceUp = mix(
+        vec3(0.0, 1.0, 0.0),
+        vec3(0.0, 0.0, 1.0),
+        verticalBlend
+    );
+
+    // Project the reference axis onto the camera image plane.
+    vec3 projectedUp = referenceUp
+        - cameraForward * dot(referenceUp, cameraForward);
+
+    vec3 cameraUp = normalize(projectedUp);
+    vec3 cameraRight = normalize(cross(cameraForward, cameraUp));
+    cameraUp = normalize(cross(cameraRight, cameraForward));
+
+    // Camera rotation is driven exclusively by uEvent.
+    float cameraRollZ = cameraEventRotation();
     float rollCos = cos(cameraRollZ);
     float rollSin = sin(cameraRollZ);
 
@@ -1704,7 +1636,6 @@ void main()
                 float current;
                 float blend;
 
-                float celestialMix;
                 float emeraldMix;
                 float magmaMix;
 
@@ -1713,7 +1644,6 @@ void main()
                     previous,
                     current,
                     blend,
-                    celestialMix,
                     emeraldMix,
                     magmaMix
                 );
@@ -1722,7 +1652,6 @@ void main()
                     ray,
                     pos,
                     speed,
-                    celestialMix,
                     emeraldMix,
                     magmaMix
                 );
@@ -1752,7 +1681,7 @@ void main()
     }
 
     // A brief global flash is applied after compositing, independent of
-    // universe-specific shading and therefore identical in all four worlds.
+    // universe-specific shading and therefore identical in all three worlds.
     colOut.rgb = clamp(colOut.rgb, 0.0, 1.0);
 
     gl_FragColor = vec4(colOut.rgb, 1.0);

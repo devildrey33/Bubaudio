@@ -106,6 +106,7 @@ Implementado:
   - [x] Detector de Bpm funcional en segundo plano
   - [x] Detector de eventos importantes en segundo plano
 - [x] Selector de shaders
+  - [x] Los shaders compilan en segundo plano
 - [x] Modo carrusel para saltar al siguiente shader en 20 segundos, y checkbox en el panel de shaders para activar / desactivar el carrusel.
 - [x] Busqueda en la librería
   - [x] Teclado en la librería : cursores y letras

@@ -1,4 +1,4 @@
-
+/* Versión monstruo */ 
 /*
  * Black Hole with Accretion Disk — Bubaudio Edition
  * Original shader: set111 — Shadertoy tsBXW3
