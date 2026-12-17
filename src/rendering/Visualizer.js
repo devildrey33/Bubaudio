@@ -21,6 +21,7 @@ export default class Visualizer {
 
     // AudioAnalyzer asociado: proporciona los datos de audio en cada frame.
     #audio;
+    #compileShaderPanel;
 
     // Escena con el quad de pantalla completa.
     #scene;
@@ -57,18 +58,10 @@ export default class Visualizer {
 
     // Índice en shaders.shaders del fragment shader seleccionado.
     #shaderIndex = 0;
-
-    // Elementos usados para informar al usuario durante la recompilación GLSL.
-    #compileOverlay;
-    #compileName;
-
-    // Evita ocultar el aviso hasta que el cambio de material se haya solicitado
-    // y se haya completado el primer render del nuevo programa.
-    #shaderCompilePending = false;
-    #shaderCompileReady = false;
+    #activeShaderIndex = 0;
     #shaderChangeGeneration = 0;
-    #compileOverlayFrame = null;
-
+    #shaderCompilePending = false;
+    #shaderReady = false;
 
     #mouse = new THREE.Vector2(0.5, 0.5);
     #mousePrevious = new THREE.Vector2(0.5, 0.5);
@@ -88,11 +81,11 @@ export default class Visualizer {
      * de redimensionamiento. El render loop se inicia por separado con start().
      *
      * @param {AudioAnalyzer} audio Analizador que alimentará el visualizador.
+     * @param {CompileShaderPanel} compileShaderPanel Aviso de compilación.
      */
-    constructor(audio) {
+    constructor(audio, compileShaderPanel) {
         this.#audio = audio;
-        this.#compileOverlay = document.getElementById("shader-compile-overlay");
-        this.#compileName = document.getElementById("shader-compile-name");
+        this.#compileShaderPanel = compileShaderPanel;
         this.#createScene();
         this.#createTextures();
         this.#createUniforms();
@@ -233,14 +226,20 @@ export default class Visualizer {
      */
     #createMaterial() {
         this.#geometry = new THREE.PlaneGeometry(2, 2);
-        this.#material = new THREE.ShaderMaterial({
-            uniforms        : this.#uniforms,
-            vertexShader    : shaders.fullscreen,
-            fragmentShader  : shaders.shaders[this.#shaderIndex].fragment
-        });
+        this.#material = this.#createShaderMaterial(
+            shaders.shaders[this.#shaderIndex].fragment
+        );
 
         this.#mesh = new THREE.Mesh(this.#geometry, this.#material);
         this.#scene.add(this.#mesh);
+    }
+
+    #createShaderMaterial(fragmentShader) {
+        return new THREE.ShaderMaterial({
+            uniforms        : this.#uniforms,
+            vertexShader    : shaders.fullscreen,
+            fragmentShader
+        });
     }
 
 
@@ -311,6 +310,10 @@ export default class Visualizer {
      * hay uno activo ni ofrece una operación de parada.
      */
     start() {
+        if (!this.#shaderReady && !this.#shaderCompilePending) {
+            this.setShader(this.#shaderIndex);
+        }
+
         requestAnimationFrame(
             this.#animate.bind(this)
         );
@@ -393,21 +396,16 @@ export default class Visualizer {
         this.#uniforms.uMouseButton5.value = this.#mouseButton5;
 
         // Renderizado
-        this.#renderer.render(this.#scene, this.#camera);
-        if (this.#shaderCompileReady) {
-            this.#shaderCompileReady = false;
-            this.#shaderCompilePending = false;
-            this.#hideCompileOverlay();
+        if (this.#shaderReady) {
+            this.#renderer.render(this.#scene, this.#camera);
         }
         requestAnimationFrame(this.#animate.bind(this));
     }
 
 
     /**
-     * Selecciona un fragment shader del catálogo por índice. Los índices fuera
-     * por debajo de cero o iguales/mayores al tamaño del catálogo se ignoran;
-     * al cambiarlo se marca el material para que Three.js vuelva a compilar el
-     * programa GLSL en el siguiente render.
+     * Selecciona un fragment shader del catálogo por índice y precompila un
+     * material nuevo sin interrumpir el shader que se está mostrando.
      *
      * @param {number} index Índice del shader que se activará.
      */
@@ -422,72 +420,49 @@ export default class Visualizer {
             return;
         }
 
-        const shader = shaders.shaders[shaderIndex];
-        const generation = ++this.#shaderChangeGeneration;
-
         this.#shaderIndex = shaderIndex;
         this.#shaderCompilePending = true;
-        this.#shaderCompileReady = false;
-        this.#showCompileOverlay(shader.name);
 
-        // Dos frames dan al navegador tiempo de pintar el aviso antes de que
-        // Three.js/WebGL entre en la compilación síncrona del shader.
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                if (generation !== this.#shaderChangeGeneration) {
-                    return;
-                }
+        const generation = ++this.#shaderChangeGeneration;
+        const shader = shaders.shaders[shaderIndex];
+        const material = this.#createShaderMaterial(shader.fragment);
+        const compileScene = new THREE.Scene();
+        compileScene.add(new THREE.Mesh(this.#geometry, material));
 
-                this.#material.fragmentShader = shader.fragment;
-                this.#material.needsUpdate = true;
-                this.#shaderCompileReady = true;
-                console.log("Shader:", shader.name);
-            });
-        });
+        this.#compileShaderPanel.show(shader.name);
+        this.#compileShader(material, compileScene, shaderIndex, generation);
     }
 
 
-    /**
-     * Muestra el aviso mientras Three.js prepara el nuevo programa GLSL.
-     *
-     * @private
-     */
-    #showCompileOverlay(name) {
-        if (!this.#compileOverlay) {
+    async #compileShader(material, scene, shaderIndex, generation) {
+        try {
+            await this.#renderer.compileAsync(scene, this.#camera);
+        } catch (error) {
+            material.dispose();
+            if (generation === this.#shaderChangeGeneration) {
+                this.#shaderCompilePending = false;
+                this.#shaderIndex = this.#activeShaderIndex;
+                this.#compileShaderPanel.hide();
+                console.error(`No se pudo compilar el shader "${shaders.shaders[shaderIndex].name}".`, error);
+            }
             return;
         }
 
-        if (this.#compileName) {
-            this.#compileName.textContent = name;
+        if (generation !== this.#shaderChangeGeneration) {
+            material.dispose();
+            return;
         }
-        this.#compileOverlay.hidden = false;
-        this.#compileOverlay.classList.remove("shader-compile-visible");
-        if (this.#compileOverlayFrame !== null) {
-            cancelAnimationFrame(this.#compileOverlayFrame);
-        }
-        this.#compileOverlayFrame = requestAnimationFrame(() => {
-            this.#compileOverlayFrame = null;
-            if (this.#shaderCompilePending) {
-                this.#compileOverlay.classList.add("shader-compile-visible");
-            }
-        });
-    }
 
-
-    /**
-     * Oculta el aviso después del primer render del nuevo programa.
-     *
-     * @private
-     */
-    #hideCompileOverlay() {
-        if (this.#compileOverlay) {
-            if (this.#compileOverlayFrame !== null) {
-                cancelAnimationFrame(this.#compileOverlayFrame);
-                this.#compileOverlayFrame = null;
-            }
-            this.#compileOverlay.classList.remove("shader-compile-visible");
-            this.#compileOverlay.hidden = true;
-        }
+        const previousMaterial = this.#material;
+        this.#material = material;
+        this.#mesh.material = material;
+        this.#activeShaderIndex = shaderIndex;
+        this.#shaderIndex = shaderIndex;
+        this.#shaderCompilePending = false;
+        this.#shaderReady = true;
+        previousMaterial.dispose();
+        this.#compileShaderPanel.hide();
+        console.log("Shader:", shaders.shaders[shaderIndex].name);
     }
 
 

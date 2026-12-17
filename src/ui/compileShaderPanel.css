@@ -1,0 +1,71 @@
+#shader-compile-overlay {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    transform: translate(-50%, -50%);
+    pointer-events: none !important;
+}
+
+#shader-compile-overlay[hidden] {
+    display: none;
+}
+
+.shader-compile-panel {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 250px;
+    padding: 20px 24px;
+    border: 1px solid rgba(151, 170, 194, 0.22);
+    border-radius: 14px;
+    background: rgba(20, 24, 31, 0.98);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    color: #e5eaf1;
+    font-family: "Segoe UI", sans-serif;
+    pointer-events: none !important;
+}
+
+.shader-compile-spinner {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    border: 3px solid rgba(151, 170, 194, 0.2);
+    border-top-color: #79b8ff;
+    border-radius: 50%;
+    animation: shader-compile-spin 0.8s linear infinite;
+}
+
+.shader-compile-copy {
+    display: grid;
+    gap: 4px;
+}
+
+.shader-compile-title {
+    color: #f3f6fa;
+    font-size: 15px;
+    font-weight: 650;
+}
+
+#shader-compile-name {
+    overflow: hidden;
+    max-width: min(60vw, 360px);
+    color: #9aa8b8;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@keyframes shader-compile-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shader-compile-spinner {
+        animation-duration: 2s;
+    }
+}

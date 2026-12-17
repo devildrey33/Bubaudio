@@ -7,6 +7,7 @@ import Visualizer               from "./rendering/Visualizer.js";
 
 import ControlsPanel            from "./ui/ControlsPanel.js";
 import ShaderSelectorPanel      from "./ui/ShaderSelectorPanel.js";
+import CompileShaderPanel       from "./ui/CompileShaderPanel.js";
 import QueuePanel               from "./ui/QueuePanel2.js";
 import LibraryPanel             from "./ui/LibraryPanel.js";
 import AudioDebugPanel          from "./ui/AudioDebugPanel.js";
@@ -105,6 +106,7 @@ export default class Application {
         this.panelLibrary               = null;
         this.panelControls              = null;
         this.shaderSelectorPanel        = null;
+        this.compileShaderPanel         = null;
         this.debugPanel                 = null;
         this.renderer                   = null;
         this.nowPlayingTooltip          = null;
@@ -266,7 +268,8 @@ export default class Application {
             this.settings.repeat ? "queue" : "none"
         );
 
-        this.renderer = new Visualizer(this.audio);
+        this.compileShaderPanel = new CompileShaderPanel();
+        this.renderer = new Visualizer(this.audio, this.compileShaderPanel);
         this.renderer.setShader(this.settings.shaderIndex);
         // El doble clic alterna pantalla completa solo si no ocurrió sobre un
         // control o elemento interactivo de la interfaz.

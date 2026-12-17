@@ -153,7 +153,7 @@ export default class ShaderSelectorPanel {
                 : "fuente desconocida";
             this.#shaderCredits.innerHTML =
                 `<div class="credit-row"><span class="credit-label">Original</span><span class="credit-value"><strong>${src.originalAuthor ?? "autor desconocido"}</strong></span></div>` +
-                `<div class="credit-row"><span class="credit-label">Licencia</span><span class="credit-value">${meta.license?.spdx ?? "licencia desconocida"} · Adaptado por Bubaudio</span></div>` +
+                `<div class="credit-row"><span class="credit-label">Licencia</span><span class="credit-value">${meta.license?.spdx ?? "licencia desconocida"} · Adaptado para Bubaudio</span></div>` +
                 `<div class="credit-row"><span class="credit-label">Fuente</span><span class="credit-value">${link}</span></div>`;
             return;
         }

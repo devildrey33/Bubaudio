@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="./src/ui/volumePanel.css">
     <link rel="stylesheet" href="./src/ui/equalizerPanel.css">
     <link rel="stylesheet" href="./src/ui/windowActivityIndicators.css">
+    <link rel="stylesheet" href="./src/ui/compileShaderPanel.css">
 </head>
 
 <body>
@@ -34,8 +35,8 @@
     <div id="shader-compile-overlay" hidden>
         <div class="shader-compile-panel" role="status" aria-live="polite">
             <span class="shader-compile-spinner" aria-hidden="true"></span>
-            <div>
-                <strong>Compilando shader</strong>
+            <div class="shader-compile-copy">
+                <span class="shader-compile-title">Compilando shader</span>
                 <span id="shader-compile-name"></span>
             </div>
         </div>
