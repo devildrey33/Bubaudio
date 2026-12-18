@@ -269,8 +269,11 @@ export default class Application {
         );
 
         this.compileShaderPanel = new CompileShaderPanel();
-        this.renderer = new Visualizer(this.audio, this.compileShaderPanel);
-        this.renderer.setShader(this.settings.shaderIndex);
+        this.renderer = new Visualizer(
+            this.audio,
+            this.compileShaderPanel,
+            this.settings.shaderIndex
+        );
         // El doble clic alterna pantalla completa solo si no ocurrió sobre un
         // control o elemento interactivo de la interfaz.
         document.addEventListener("dblclick", (event) => {

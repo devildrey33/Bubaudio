@@ -82,14 +82,24 @@ export default class Visualizer {
      *
      * @param {AudioAnalyzer} audio Analizador que alimentará el visualizador.
      * @param {CompileShaderPanel} compileShaderPanel Aviso de compilación.
+     * @param {number} initialShaderIndex Índice del shader inicial.
      */
-    constructor(audio, compileShaderPanel) {
+    constructor(audio, compileShaderPanel, initialShaderIndex = 0) {
         this.#audio = audio;
         this.#compileShaderPanel = compileShaderPanel;
+        const shaderIndex = Number(initialShaderIndex);
+        this.#shaderIndex =
+            Number.isInteger(shaderIndex) &&
+            shaderIndex >= 0 &&
+            shaderIndex < shaders.shaders.length
+                ? shaderIndex
+                : 0;
+        this.#activeShaderIndex = this.#shaderIndex;
         this.#createScene();
         this.#createTextures();
         this.#createUniforms();
         this.#createMaterial();
+        this.#shaderReady = true;
         this.#registerEvents();
     }
 
@@ -310,10 +320,6 @@ export default class Visualizer {
      * hay uno activo ni ofrece una operación de parada.
      */
     start() {
-        if (!this.#shaderReady && !this.#shaderCompilePending) {
-            this.setShader(this.#shaderIndex);
-        }
-
         requestAnimationFrame(
             this.#animate.bind(this)
         );
