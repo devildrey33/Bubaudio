@@ -9,7 +9,8 @@
  * 1 — Emerald Crystal Architecture
  * 2 — Magma
  *
- * Universe sequence: 0 -> 1 -> 0 -> 2 -> repeat
+ * Universe sequence: Original (40s) -> Emerald (20s) -> Original (40s) -> Magma (20s) -> repeat.
+ * Transitions are included in each universe duration.
  * Camera performs a continuous 3D orbit around the black hole.
  * Orbit distance and all camera macros are user-configurable below.
  * Camera orientation blends its reference-up axis smoothly to avoid sudden flips.
@@ -21,7 +22,9 @@ varying vec2 vUv;
 
 uniform float uTime;
 uniform vec2 uResolution;
-uniform sampler2D uWaveform;
+// Textura 1D de audio (fftSize/2 x 1): el osciloscopio lee la forma de
+// onda del canal R (readme.shaders.md).
+uniform sampler2D uAudio;
 
 uniform float uKickPeak;
 uniform float uSnarePeak;
@@ -41,7 +44,10 @@ uniform float uEventScore;
 #define _Steps 12.
 #define _Size 0.3
 
-#define UNIVERSE_CYCLE_SPEED 0.08
+#define UNIVERSE_ORIGINAL_DURATION 40.0
+#define UNIVERSE_EMERALD_DURATION 20.0
+#define UNIVERSE_MAGMA_DURATION 20.0
+#define UNIVERSE_TRANSITION_FRACTION 0.12
 #define CAMERA_ORBIT_MIN_DISTANCE 5.5
 #define CAMERA_ORBIT_MAX_DISTANCE 22.0
 #define CAMERA_ORBIT_DISTANCE_SPEED 0.12
@@ -59,7 +65,6 @@ uniform float uEventScore;
 #define GLOBAL_EVENT_WAVE_STRENGTH 0.122
 #define GLOBAL_EVENT_WAVE_FREQUENCY 34.0
 
-#define UNIVERSE_TRANSITION_WIDTH 0.12
 
 #define KICK_HOLE_WIDTH 0.40
 #define SNARE_HOLE_HEIGHT 0.40
@@ -969,7 +974,7 @@ float universeSequenceIndex(float stage)
 }
 
 void universeState(
-    float cameraPhase,
+    float universeTime,
     out float previous,
     out float current,
     out float blend,
@@ -977,14 +982,57 @@ void universeState(
     out float magmaMix
 )
 {
-    float sequence = (cameraPhase + 1.57079632679) / 3.14159265359;
-    float stage = floor(sequence);
-    float transition = fract(sequence);
+    // Each slot has its own duration. The crossfade occupies the final
+    // 12 percent of that slot, so the requested durations include transitions.
+    float originalDuration = UNIVERSE_ORIGINAL_DURATION;
+    float emeraldDuration = UNIVERSE_EMERALD_DURATION;
+    float magmaDuration = UNIVERSE_MAGMA_DURATION;
 
-    blend = smoothstep(0.0, UNIVERSE_TRANSITION_WIDTH, transition);
+    float cycleDuration =
+        originalDuration + emeraldDuration +
+        originalDuration + magmaDuration;
 
-    previous = universeSequenceIndex(mod(stage + 3.0, 4.0));
-    current = universeSequenceIndex(stage);
+    float cycleTime = mod(max(universeTime, 0.0), cycleDuration);
+    float stageDuration;
+    float stageTime;
+    float stage;
+
+    if(cycleTime < originalDuration)
+    {
+        stage = 0.0;
+        stageDuration = originalDuration;
+        stageTime = cycleTime;
+    }
+    else if(cycleTime < originalDuration + emeraldDuration)
+    {
+        stage = 1.0;
+        stageDuration = emeraldDuration;
+        stageTime = cycleTime - originalDuration;
+    }
+    else if(cycleTime < originalDuration * 2.0 + emeraldDuration)
+    {
+        stage = 2.0;
+        stageDuration = originalDuration;
+        stageTime = cycleTime - originalDuration - emeraldDuration;
+    }
+    else
+    {
+        stage = 3.0;
+        stageDuration = magmaDuration;
+        stageTime = cycleTime - originalDuration * 2.0 - emeraldDuration;
+    }
+
+    previous = universeSequenceIndex(stage);
+    current = universeSequenceIndex(stage + 1.0);
+
+    float transitionDuration = max(
+        stageDuration * UNIVERSE_TRANSITION_FRACTION,
+        0.001
+    );
+    float transitionStart = stageDuration - transitionDuration;
+
+    // At startup stageTime is zero, so Original is fully visible immediately.
+    blend = smoothstep(transitionStart, stageDuration, stageTime);
 
     emeraldMix = 0.0;
     magmaMix = 0.0;
@@ -1097,8 +1145,9 @@ float circularWaveform(vec3 position)
     else
         waveX = 2.0 - angle01 * 2.0;
 
+    // Forma de onda: canal R de uAudio.
     float signal = texture2D(
-        uWaveform,
+        uAudio,
         vec2(clamp(waveX, 0.0, 1.0), 0.5)
     ).r;
 
@@ -1453,7 +1502,7 @@ void main()
         1.0 + snareExpansion
     );
 
-    float cameraPhase = uTime * UNIVERSE_CYCLE_SPEED;
+    float cameraPhase = uTime;
 
     // Continuous 3D orbit: sequential rotations around X, Y and Z.
     float orbitTime = uTime;

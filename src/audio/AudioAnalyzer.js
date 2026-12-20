@@ -17,29 +17,17 @@ import BpmAnalyzer from "./BpmAnalyzer.js";
  *
  * El audio se reproduce con un HTMLAudioElement y se conecta a un
  * AnalyserNode. En cada llamada a update() se refrescan el espectro y la
- * forma de onda, además de calcular niveles suavizados para graves, medios,
- * agudos y volumen. También genera pulsos breves cuando detecta una subida
- * relativa e inesperada en graves, medios o agudos.
+ * forma de onda, además de calcular el volumen suavizado y las bandas
+ * musicales específicas (bombo, caja, voz y platos) con sus picos.
  *
- * Las pistas pequeñas se analizan offline en un Web Worker. BPM de pistas
- * largas se estima durante la reproducción; sus eventos se analizan para toda
- * la canción con decodificación nativa por streaming.
+ * Las pistas pequeñas se analizan offline en un Web Worker. Las pistas largas
+ * obtienen sus eventos de toda la canción con decodificación nativa por
+ * streaming.
  *
  * Los valores de nivel se normalizan entre 0 y 1, pero representan los bytes
  * del analizador Web Audio; no son porcentajes de potencia acústica.
  */
 export default class AudioAnalyzer {
-
-    // Límites inclusivos en Hz de las bandas usadas para medidores y pulsos.
-    // Se convierten a índices de FFT usando la frecuencia de muestreo actual.
-    static BASS_MIN = 20;
-    static BASS_MAX = 250;
-    // Medios
-    static MID_MIN = 250;
-    static MID_MAX = 4000;
-    // Agudos
-    static TREBLE_MIN = 4000;
-    static TREBLE_MAX = 16000;
 
     // Frecuencias centrales de las 10 bandas de ecualización.
     static EQUALIZER_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -52,30 +40,10 @@ export default class AudioAnalyzer {
     // dejan pasar más variación entre frames.
     static SMOOTHING = 0.2;
 
-    // El detector mantiene una referencia lenta del nivel habitual de cada banda.
-    // Se actualiza una vez por frame; un valor bajo evita que esa referencia
-    // siga rápidamente un transitorio y lo oculte.
-    static TRANSIENT_BASELINE_SMOOTHING = 0.02;
-
-    // Evita disparos causados por variaciones diminutas cuando la señal está baja.
-    static TRANSIENT_MIN_DELTA = 0.025;
-
-    // Además del mínimo anterior, exige que la subida tenga tamaño relativo
-    // respecto al nivel habitual de la banda.
-    static TRANSIENT_RELATIVE_THRESHOLD = 0.05; 
-//    static TRANSIENT_RELATIVE_THRESHOLD = 0.25; 
-
     // El detector vuelve a quedar armado cuando la subida cae por debajo de
     // esta fracción del umbral. Esta histéresis evita repetir un pulso en cada frame.
     static TRANSIENT_REARM_RATIO = 0.25;
 //    static TRANSIENT_REARM_RATIO = 0.5;
-
-    // =========================================================================
-    // BPM (análisis offline para pistas cortas y en vivo para las largas)
-    // =========================================================================
-
-    // Intervalo por defecto del beat (ms) cuando aún no se conoce el BPM.
-    static DEFAULT_BEAT_INTERVAL_MS = 500;
 
     // Contexto y nodos de Web Audio API:
     // HTMLAudioElement -> MediaElementAudioSourceNode -> AnalyserNode -> salida.
@@ -108,35 +76,8 @@ export default class AudioAnalyzer {
     // Número de muestras de la FFT. El analizador produce fftSize / 2 bins.
     #fftSize;
 
-    // =========================================================================
-    // Historial FFT
-    // =========================================================================
-
-    // Nº de fotogramas guardados en el histórico
-    #fftHistoryHeight = 256;
-
-    // Buffer lineal:
-    // x = frecuencia
-    // y = tiempo
-    #fftHistory;
-
-    // Posición actual del ring buffer
-    #fftHistoryWriteRow = 0;    
-
+    // Volumen suavizado que consumen los medidores y los shaders.
     #volume     = 0;
-    // Niveles suavizados que consumen los medidores y los shaders.
-    #bass       = 0;
-    #mid        = 0;
-    #treble     = 0;
-    // Peaks con caída lenta
-    #bassPeak   = 0;
-    #midPeak    = 0;
-    #treblePeak = 0;
-
-    // Referencias lentas usadas para medir subidas, no el volumen absoluto.
-    #bassBaseline   = 0;
-    #midBaseline    = 0;
-    #trebleBaseline = 0;
 
     // =========================================================================
     // Bandas musicales específicas
@@ -168,41 +109,25 @@ export default class AudioAnalyzer {
     #voicePeak = 0;
     #hihatPeak = 0;    
 
-    // Espectro FFT del frame anterior (para calcular Spectral Flux)
-    #previousSpectrum = null;
-    // Cantidad de cambio entre espectros consecutivos
-    #flux = 0.0;
-    // Centro de gravedad espectral normalizado (0-1)
-    #centroid = 0.0;    
-
     // =========================================================================
-    // BPM (análisis offline en Web Worker)
+    // Análisis de eventos (Web Worker)
     // =========================================================================
-    // BPM estimado de la canción (0 = aún no calculado).
-    #bpm = 0;
-    // Duración media del beat en milisegundos.
-    #beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
-    // Confianza del pico de autocorrelación del último cálculo (0..1).
-    #bpmConfidence = 0;
     // Resumen de intensidad y cambios musicales acumulado para la pista.
     #intensityCurve = [];
     #events = [];
     #intensityAnalysisStatus = "idle";
-    // Analizador BPM en Web Worker.
+    // Analizador de eventos en Web Worker.
     #bpmAnalyzer = null;
-    #liveAnalysisEnabled = false;
-    #liveEnvelope = [];
-    #liveLastSampleBucket = -1;
-    #liveLastEstimateTime = -Infinity;
-    #fullEventAnalysisPending = false;
 
     // Cancela la espera de metadatos cuando se reemplaza una carga.
     #loadAbortController = null;
     #trackStartSeconds = 0;
     #trackEndSeconds = null;
 
-    static BPM_MAX_FILE_BYTES = 32 * 1024 * 1024;
-    static BPM_MAX_DURATION_SECONDS = 120;
+    // Límites para usar el análisis offline (pistas cortas) o el decodificador
+    // nativo por streaming (pistas largas).
+    static EVENT_ANALYSIS_MAX_FILE_BYTES = 32 * 1024 * 1024;
+    static EVENT_ANALYSIS_MAX_DURATION_SECONDS = 120;
 
 
     /**
@@ -213,9 +138,9 @@ export default class AudioAnalyzer {
      * resolución de frecuencia y temporal del análisis; debe cumplir los
      * valores permitidos por AnalyserNode.
      *
-     * @param {number} fftSize Tamaño de la FFT; por defecto, 4096 muestras.
+     * @param {number} fftSize Tamaño de la FFT; por defecto, 2048 muestras.
      */
-    constructor(fftSize = 4096) {
+    constructor(fftSize = 2048) {
 
         this.#fftSize = fftSize;
 
@@ -225,9 +150,6 @@ export default class AudioAnalyzer {
 
         this.#audioElement = new Audio();
         this.#audioElement.crossOrigin = "anonymous";
-        this.#audioElement.addEventListener("ended", () =>
-            this.#finishLiveBpmAnalysis()
-        );
 
         this.#source = this.#audioContext.createMediaElementSource(this.#audioElement);
 
@@ -257,10 +179,6 @@ export default class AudioAnalyzer {
         // frequencyBinCount y el número de muestras temporales son fftSize / 2.
         this.#fftData = new Uint8Array(fftSize / 2);
         this.#timeData = new Uint8Array(fftSize / 2);
-
-        this.#fftHistory = new Uint8Array(
-            this.#fftData.length * this.#fftHistoryHeight
-        );
     }
 
 
@@ -319,7 +237,7 @@ export default class AudioAnalyzer {
             this.#audioElement.currentTime = this.#trackStartSeconds;
         }
 
-        if (!isCueTrack && duration <= AudioAnalyzer.BPM_MAX_DURATION_SECONDS) {
+        if (!isCueTrack && duration <= AudioAnalyzer.EVENT_ANALYSIS_MAX_DURATION_SECONDS) {
             void this.#analyzeSmallFile(path, abortController.signal, {
                 startSeconds: this.#trackStartSeconds,
                 endSeconds: this.#trackEndSeconds
@@ -328,7 +246,6 @@ export default class AudioAnalyzer {
         }
 
         if (!abortController.signal.aborted) {
-            this.#startLiveBpmAnalysis();
             void this.#analyzeFullTrackEvents(
                 path,
                 abortController.signal,
@@ -345,10 +262,10 @@ export default class AudioAnalyzer {
             if (signal.aborted) {
                 return;
             }
-            if (fileInfo.size <= AudioAnalyzer.BPM_MAX_FILE_BYTES) {
+            if (fileInfo.size <= AudioAnalyzer.EVENT_ANALYSIS_MAX_FILE_BYTES) {
                 const data = await readFile(path);
                 if (!signal.aborted) {
-                    this.#startBpmAnalysis(data);
+                    this.#startEventAnalysis(data);
                 }
                 return;
             }
@@ -356,11 +273,10 @@ export default class AudioAnalyzer {
             if (signal.aborted) {
                 return;
             }
-            console.warn("BPM analysis could not read the file:", error);
+            console.warn("Event analysis could not read the file:", error);
         }
 
         if (!signal.aborted) {
-            this.#startLiveBpmAnalysis();
             void this.#analyzeFullTrackEvents(
                 path,
                 signal,
@@ -371,7 +287,6 @@ export default class AudioAnalyzer {
     }
 
     async #analyzeFullTrackEvents(path, signal, startSeconds, endSeconds) {
-        this.#fullEventAnalysisPending = true;
         this.#intensityAnalysisStatus = "analyzing";
         try {
             const result = await this.#bpmAnalyzer.analyzeTrackEvents(path, {
@@ -390,14 +305,8 @@ export default class AudioAnalyzer {
             this.#intensityAnalysisStatus = "error";
             console.warn("Full-track event analysis failed:", error);
         } finally {
-            if (!signal.aborted) {
-                this.#fullEventAnalysisPending = false;
-                if (this.#intensityAnalysisStatus !== "error") {
-                    this.#intensityAnalysisStatus = "complete";
-                }
-                if (!this.#liveAnalysisEnabled) {
-                    this.#terminateBpmWorker();
-                }
+            if (!signal.aborted && this.#intensityAnalysisStatus !== "error") {
+                this.#intensityAnalysisStatus = "complete";
             }
         }
     }
@@ -433,128 +342,35 @@ export default class AudioAnalyzer {
     }
 
     /**
-     * Inicia el análisis offline de una pista pequeña en un Web Worker.
+     * Inicia el análisis de eventos de una pista pequeña en un Web Worker.
      *
      * Delega el ciclo de vida del worker a BpmAnalyzer. El resultado se
      * aplica a los campos internos cuando el worker responde.
      *
      * @param {Uint8Array} data Bytes del archivo de audio.
      */
-    #startBpmAnalysis(data) {
+    #startEventAnalysis(data) {
         this.#intensityAnalysisStatus = "analyzing";
         this.#bpmAnalyzer.analyze(
             data,
-            ({ bpm, confidence, interval, intensityCurve, events }) => {
-                this.#bpm = bpm;
-                this.#beatInterval = interval;
-                this.#bpmConfidence = confidence;
+            ({ intensityCurve, events }) => {
                 if (Array.isArray(intensityCurve)) {
                     this.#intensityCurve = intensityCurve;
                 }
                 if (Array.isArray(events)) {
                     this.#events = events;
                 }
-                if (!this.#fullEventAnalysisPending) {
-                    this.#intensityAnalysisStatus = "complete";
-                }
+                this.#intensityAnalysisStatus = "complete";
             },
             (err) => {
                 this.#intensityAnalysisStatus = "error";
-                console.warn("BPM analysis failed:", err);
+                console.warn("Event analysis failed:", err);
             }
         );
     }
 
-    #startLiveBpmAnalysis() {
-        this.#liveAnalysisEnabled = true;
-        this.#liveEnvelope = [];
-        this.#liveLastSampleBucket = -1;
-        this.#liveLastEstimateTime = -Infinity;
-        this.#intensityAnalysisStatus = "analyzing";
-
-        const started = this.#bpmAnalyzer.startEnvelopeAnalysis(
-            ({ bpm, confidence, interval }) => {
-                if (bpm <= 0) {
-                    return;
-                }
-                this.#bpm = bpm;
-                this.#beatInterval = interval;
-                this.#bpmConfidence = confidence;
-            },
-            error => {
-                this.#intensityAnalysisStatus = "error";
-                console.warn("Live BPM analysis failed:", error);
-            }
-        );
-
-        if (!started) {
-            this.#liveAnalysisEnabled = false;
-            this.#intensityAnalysisStatus = "error";
-        }
-    }
-
-    #collectLiveAnalysis(kick, flux) {
-        if (!this.#liveAnalysisEnabled || this.#audioElement.paused) {
-            return;
-        }
-
-        const time = this.currentTime;
-        const sampleBucket = Math.floor(time * 25);
-        if (sampleBucket <= this.#liveLastSampleBucket) {
-            if (sampleBucket < this.#liveLastSampleBucket - 2) {
-                this.#liveEnvelope = [];
-                this.#liveLastSampleBucket = sampleBucket - 1;
-                this.#liveLastEstimateTime = -Infinity;
-            } else {
-                return;
-            }
-        }
-
-        if (
-            this.#liveLastSampleBucket >= 0 &&
-            sampleBucket - this.#liveLastSampleBucket > 2
-        ) {
-            this.#liveEnvelope = [];
-            this.#liveLastEstimateTime = -Infinity;
-        }
-        this.#liveLastSampleBucket = sampleBucket;
-        this.#liveEnvelope.push(Math.max(0, kick * 0.7 + flux * 0.3));
-        if (this.#liveEnvelope.length > 750) {
-            this.#liveEnvelope.shift();
-        }
-
-        if (time - this.#liveLastEstimateTime >= 5 && this.#liveEnvelope.length >= 200) {
-            this.#liveLastEstimateTime = time;
-            this.#bpmAnalyzer.analyzeEnvelope(
-                Float32Array.from(this.#liveEnvelope),
-                25
-            );
-        }
-    }
-
-    /** Detiene el análisis incremental de la pista actual. */
-    finishBpmAnalysis() {
-        this.#finishLiveBpmAnalysis();
-    }
-
-    #finishLiveBpmAnalysis() {
-        if (!this.#liveAnalysisEnabled) {
-            return;
-        }
-        this.#liveAnalysisEnabled = false;
-        if (
-            !this.#fullEventAnalysisPending &&
-            this.#intensityAnalysisStatus !== "error"
-        ) {
-            this.#intensityAnalysisStatus = "complete";
-        }
-        if (!this.#fullEventAnalysisPending) {
-            this.#bpmAnalyzer.terminate();
-        }
-    }
-
-    /** Termina el analizador de BPM si existe. */
-    #terminateBpmWorker() {
+    /** Termina el analizador de eventos si existe. */
+    #terminateEventWorker() {
         if (this.#bpmAnalyzer) {
             this.#bpmAnalyzer.terminate();
         }
@@ -628,9 +444,9 @@ export default class AudioAnalyzer {
      * Lee una nueva muestra de audio y actualiza todos los valores públicos.
      *
      * Debe llamarse una vez por frame desde el bucle del visualizador. Primero
-     * actualiza los buffers de frecuencia y forma de onda, luego suaviza los
-     * niveles para su presentación y, por separado, compara las bandas sin
-     * suavizar con una referencia lenta para encontrar transitorios.
+     * actualiza los buffers de frecuencia y forma de onda, luego suaviza el
+     * volumen y las bandas musicales y, por separado, compara las bandas sin
+     * suavizar con sus envolventes para encontrar transitorios.
      * No agenda el siguiente frame: el bucle visualizador debe invocarlo.
      */
     update() {
@@ -640,45 +456,19 @@ export default class AudioAnalyzer {
         }
 
         this.#readAudioFrame();
-        this.#updateSpectralMetrics();
-        this.#updateFftHistory();
         this.#analyser.getByteTimeDomainData(this.#timeData);
 
-        const levels = this.#readAudioLevels();
+        const volume = this.#computeVolume();
         const musicalBands = this.#readMusicalBands();
-        this.#collectLiveAnalysis(
-            musicalBands.kick,
-            this.#flux
-        );
         const previousEnvelopes = this.#updateMusicalEnvelopes(musicalBands);
 
-        this.#updateSmoothedLevels(levels, musicalBands);
-        this.#updateTransientPeaks(levels, musicalBands, previousEnvelopes);
+        this.#updateSmoothedLevels(volume, musicalBands);
+        this.#updateTransientPeaks(musicalBands, previousEnvelopes);
     }
 
     /** Lee el espectro de frecuencia del frame actual. */
     #readAudioFrame() {
         this.#analyser.getByteFrequencyData(this.#fftData);
-    }
-
-    /** Actualiza las métricas globales calculadas a partir del espectro. */
-    #updateSpectralMetrics() {
-        const flux = this.#calculateFlux();
-        this.#flux = this.#envelope(this.#flux, flux, 0.35, 0.08);
-
-        const centroid = this.#calculateCentroid();
-
-        this.#centroid = this.#envelope(this.#centroid, centroid, 0.15, 0.08);
-    }
-
-    /** Obtiene los niveles generales de graves, medios, agudos y volumen. */
-    #readAudioLevels() {
-        return {
-            bass: this.#averageBand(AudioAnalyzer.BASS_MIN, AudioAnalyzer.BASS_MAX),
-            mid: this.#averageBand(AudioAnalyzer.MID_MIN, AudioAnalyzer.MID_MAX),
-            treble: this.#averageBand(AudioAnalyzer.TREBLE_MIN, AudioAnalyzer.TREBLE_MAX),
-            volume: this.#computeVolume(),
-        };
     }
 
     /** Obtiene las bandas musicales específicas usadas por los visualizadores. */
@@ -708,16 +498,11 @@ export default class AudioAnalyzer {
         return previous;
     }
 
-    /** Aplica el suavizado público a los niveles generales y musicales. */
-    #updateSmoothedLevels({ bass, mid, treble, volume }, { kick, snare, voice, hihat }) {
+    /** Aplica el suavizado público al volumen y a las bandas musicales. */
+    #updateSmoothedLevels(volume, { kick, snare, voice, hihat }) {
         const smoothing = AudioAnalyzer.SMOOTHING;
 
-        this.#bass += (bass - this.#bass) * smoothing;
-        this.#mid += (mid - this.#mid) * smoothing;
-        this.#treble += (treble - this.#treble) * smoothing;
         this.#volume += (volume - this.#volume) * smoothing;
-
-        this.#initializeBaselinesIfNeeded({ bass, mid, treble });
 
         this.#kick += (this.#kickEnv - this.#kick) * smoothing;
         this.#snare += (this.#snareEnv - this.#snare) * smoothing;
@@ -725,41 +510,19 @@ export default class AudioAnalyzer {
         this.#hihat += (this.#hihatEnv - this.#hihat) * smoothing;
     }
 
-    /** Inicializa las referencias transitorias con el primer frame disponible. */
-    #initializeBaselinesIfNeeded({ bass, mid, treble }) {
-        if (this.#bassBaseline === 0 && this.#midBaseline === 0 && this.#trebleBaseline === 0) {
-            this.#bassBaseline = bass;
-            this.#midBaseline = mid;
-            this.#trebleBaseline = treble;
-        }
-    }
-
     /**
-     * Reinicia el estado de BPM.
+     * Reinicia el estado de análisis de eventos.
      * Se llama al cargar o detener una pista para que la nueva pista no
-     * herede el BPM de la anterior.
+     * herede el resultado de la anterior.
      */
-    #resetBpmState() {
-        this.#bpm = 0;
-        this.#beatInterval = AudioAnalyzer.DEFAULT_BEAT_INTERVAL_MS;
-        this.#bpmConfidence = 0;
+    #resetEventState() {
         this.#intensityCurve = [];
         this.#events = [];
         this.#intensityAnalysisStatus = "idle";
-        this.#previousSpectrum = null;
-        this.#flux = 0;
-        this.#liveAnalysisEnabled = false;
-        this.#fullEventAnalysisPending = false;
-        this.#liveEnvelope = [];
-        this.#liveLastSampleBucket = -1;
-        this.#liveLastEstimateTime = -Infinity;
     }
 
-    /** Calcula cambios de bandas, actualiza baselines y refresca todos los picos. */
-    #updateTransientPeaks(levels, musicalBands, previousEnvelopes) {
-        const peakValues = this.#calculateBandPeakValues(levels);
-        this.#updateBaselines(levels);
-
+    /** Refresca los picos de transitorios de las bandas musicales. */
+    #updateTransientPeaks(musicalBands, previousEnvelopes) {
         const musicalTransients = {
             kick: Math.max(0, musicalBands.kick - previousEnvelopes.kick),
             snare: Math.max(0, musicalBands.snare - previousEnvelopes.snare),
@@ -767,46 +530,10 @@ export default class AudioAnalyzer {
             hihat: Math.max(0, musicalBands.hihat - previousEnvelopes.hihat),
         };
 
-        this.#bassPeak = Math.max(peakValues.bass, this.#bassPeak * 0.90);
-        this.#midPeak = Math.max(peakValues.mid, this.#midPeak * 0.90);
-        this.#treblePeak = Math.max(peakValues.treble, this.#treblePeak * 0.90);
         this.#kickPeak = Math.max(musicalTransients.kick, this.#kickPeak * 0.90);
         this.#snarePeak = Math.max(musicalTransients.snare, this.#snarePeak * 0.90);
         this.#voicePeak = Math.max(musicalTransients.voice, this.#voicePeak * 0.90);
         this.#hihatPeak = Math.max(musicalTransients.hihat, this.#hihatPeak * 0.90);
-    }
-
-    /** Calcula la intensidad normalizada de los picos de bandas generales. */
-    #calculateBandPeakValues({ bass, mid, treble }) {
-        const changes = {
-            bass: Math.max(0, bass - this.#bassBaseline),
-            mid: Math.max(0, mid - this.#midBaseline),
-            treble: Math.max(0, treble - this.#trebleBaseline),
-        };
-
-        return {
-            bass: this.#peakValue(changes.bass, this.#bassBaseline),
-            mid: this.#peakValue(changes.mid, this.#midBaseline),
-            treble: this.#peakValue(changes.treble, this.#trebleBaseline),
-        };
-    }
-
-    /** Convierte el cambio de una banda en un pico relativo limitado a 0..1. */
-    #peakValue(change, baseline) {
-        const threshold = Math.max(
-            AudioAnalyzer.TRANSIENT_MIN_DELTA,
-            baseline * AudioAnalyzer.TRANSIENT_RELATIVE_THRESHOLD
-        );
-        const peakSignal = Math.max(0, change - threshold);
-        return Math.min(1, peakSignal / threshold);
-    }
-
-    /** Hace avanzar lentamente las referencias usadas por el detector transitorio. */
-    #updateBaselines({ bass, mid, treble }) {
-        const smoothing = AudioAnalyzer.TRANSIENT_BASELINE_SMOOTHING;
-        this.#bassBaseline += (bass - this.#bassBaseline) * smoothing;
-        this.#midBaseline += (mid - this.#midBaseline) * smoothing;
-        this.#trebleBaseline += (treble - this.#trebleBaseline) * smoothing;
     }
 
     /**
@@ -916,69 +643,9 @@ export default class AudioAnalyzer {
         this.#audioElement.currentTime = 0;
         this.#trackStartSeconds = 0;
         this.#trackEndSeconds = null;
-        this.#terminateBpmWorker();
-        this.#resetBpmState();
+        this.#terminateEventWorker();
+        this.#resetEventState();
     }
-
-
-    /**
-     * Calcula el centro de gravedad espectral.
-     *
-     * 0.0 = sonido grave
-     * 1.0 = sonido agudo
-     */
-    #calculateCentroid() {
-        let weightedSum = 0.0;
-        let totalEnergy = 0.0;
-
-        const bins = this.#fftData.length;
-
-        for (let i = 0; i < bins; i++) {
-            const magnitude = this.#fftData[i];
-
-            weightedSum += i * magnitude;
-            totalEnergy += magnitude;
-        }
-
-        if (totalEnergy <= 0.0) {
-            return 0.0;
-        }
-
-        return (weightedSum / totalEnergy) / bins;
-    }   
-    
-    
-    /**
-     * Calcula cuánto ha cambiado el espectro respecto al frame anterior.
-     * Valores altos indican nuevos sonidos, golpes o transitorios.
-     *
-     * 0.0 = sonido estable
-     * 1.0 = gran cambio espectral
-     */
-    #calculateFlux() {
-        if (!this.#previousSpectrum) {
-            this.#previousSpectrum = new Uint8Array(this.#fftData);
-            return 0.0;
-        }
-
-        let flux = 0.0;
-
-        for (let i = 0; i < this.#fftData.length; i++) {
-            const diff = this.#fftData[i] - this.#previousSpectrum[i];
-
-            // Solo consideramos cambios positivos
-            if (diff > 0) {
-                flux += diff;
-            }
-
-            this.#previousSpectrum[i] = this.#fftData[i];
-        }
-
-        // Normalizar aproximadamente a 0-1
-        return Math.min(flux / (this.#fftData.length * 255.0), 1.0);
-    }
-
-
 
 
     /**
@@ -994,13 +661,6 @@ export default class AudioAnalyzer {
         }
         this.#audioElement.currentTime = seconds;
     }
-    
-    #updateFftHistory() {
-        const width = this.#fftData.length;
-        const offset = this.#fftHistoryWriteRow * width;
-        this.#fftHistory.set(this.#fftData, offset);
-        this.#fftHistoryWriteRow = (this.#fftHistoryWriteRow + 1) % this.#fftHistoryHeight;
-    }    
 
 /**
      * Ajusta el volumen de salida y limita el valor al rango admitido.
@@ -1158,16 +818,6 @@ export default class AudioAnalyzer {
     get audioElement()  { return this.#audioElement; }    
     get fftSize()       { return this.#fftSize; }    
 
-    get fftHistory()            { return this.#fftHistory; }
-    get fftHistoryWriteRow()    { return this.#fftHistoryWriteRow; }
-    get fftHistoryWidth()       { return this.#fftData.length;}
-    get fftHistoryHeight()      { return this.#fftHistoryHeight;}    
-    /** Nivel suavizado de graves, normalizado de 0 a 1. */
-    get bass()                  {       return this.#bass;    }
-    /** Nivel suavizado de medios, normalizado de 0 a 1. */
-    get mid()                   {        return this.#mid;    }
-    /** Nivel suavizado de agudos, normalizado de 0 a 1. */
-    get treble()                {        return this.#treble;    }
     /** Promedio normalizado de todo el espectro de frecuencias. */
     get volume()                {        return this.#volume;    }
 
@@ -1186,34 +836,6 @@ export default class AudioAnalyzer {
     get snarePeak()             { return this.#snarePeak * 100; }
     get voicePeak()             { return this.#voicePeak * 100; }
     get hihatPeak()             { return this.#hihatPeak * 100; }
-
-    get flux()                  { return this.#flux * 100; }
-    get centroid()              { return this.#centroid; }
-    //  Máximo reciente detectado en graves.
-    //  Desciende progresivamente cuando no aparecen nuevos picos.
-    get bassPeak()              { return this.#bassPeak; }
-    //  Máximo reciente detectado en medios.
-    //  Desciende progresivamente cuando no aparecen nuevos picos.
-    get midPeak()               { return this.#midPeak; }
-    //  Máximo reciente detectado en agudos.
-    //  Desciende progresivamente cuando no aparecen nuevos picos.
-    get treblePeak()            { return this.#treblePeak; }
-
-    /**
-     * BPM estimados de la canción.
-     */
-    get bpm() {
-        return this.#bpm;
-    }
-
-    /**
-     * Confianza del pico de autocorrelación del último cálculo de BPM (0..1).
-     * Valores altos indican un BPM estable; valores bajos indican que la
-     * estimación es incierta.
-     */
-    get beatConfidence() {
-        return this.#bpmConfidence;
-    }
 
     /** Curva de intensidad de la pista, acumulada cada 100 ms. */
     get intensityCurve() {
@@ -1305,31 +927,6 @@ export default class AudioAnalyzer {
         }
 
         return events[events.length - 1].score;
-    }
-
-    /**
-     * Fase actual del beat.
-     *
-     * 0.0 = beat recién detectado
-     * 1.0 = próximo beat esperado
-     *
-     * Se deriva de la posición del elemento de audio y del intervalo de
-     * beat estimado offline; no depende de detección en tiempo real.
-     */
-    get beatPhase() {
-        if (this.#beatInterval <= 0 || this.#bpm <= 0 || !this.#audioElement) {
-            return 0;
-        }
-        const intervalSec = this.#beatInterval / 1000;
-        return (this.currentTime / intervalSec) % 1;
-    }
-
-    /** Número de beat desde el inicio de la pista, empezando en 0. */
-    get beatNumber() {
-        if (this.#beatInterval <= 0 || this.#bpm <= 0 || !this.#audioElement) {
-            return 0;
-        }
-        return Math.floor(this.currentTime / (this.#beatInterval / 1000));
     }
 }
 

@@ -44,17 +44,9 @@ export default class Visualizer {
     // Malla de pantalla completa añadida a la escena.
     #mesh;
 
-    // Textura 1D (representada como (fftSize / 2)x1) con datos del espectro.
-    #fftTexture;
-
-    // Textura 1D con muestras de la forma de onda temporal.
-    #waveformTexture;
-
-    // Textura 2D con el historial del fft
-    #fftHistoryTexture;
-
-    // Contador incremental enviado al shader; no es una medida de tiempo.
-    #frame = 0;
+    // Textura 1D (representada como (fftSize / 2)x1) con dos canales de 8 bits:
+    // R con muestras de la forma de onda temporal y G con datos del espectro.
+    #audioTexture;
 
     // Índice en shaders.shaders del fragment shader seleccionado.
     #shaderIndex = 0;
@@ -62,19 +54,6 @@ export default class Visualizer {
     #shaderChangeGeneration = 0;
     #shaderCompilePending = false;
     #shaderReady = false;
-
-    #mouse = new THREE.Vector2(0.5, 0.5);
-    #mousePrevious = new THREE.Vector2(0.5, 0.5);
-    #mouseDelta = new THREE.Vector2();
-
-//    #wheel = 0;
-
-//    #mouseLeft = 0;
-    #mouseMiddle = 0;
-    #mouseRight = 0;
-
-    #mouseButton4 = 0;
-    #mouseButton5 = 0;    
 
     /**
      * Construye la escena, texturas, uniforms y material, e instala el listener
@@ -127,9 +106,10 @@ export default class Visualizer {
 
 
     /**
-     * Crea texturas de una fila con un canal rojo de 8 bits. Se reservan (fftSize / 2) 
-     * texeles; en cada frame #animate copia las muestras disponibles, hasta
-     * un máximo de (fftSize / 2).
+     * Crea una textura de una fila con dos canales de 8 bits: R para la forma
+     * de onda temporal y G para el espectro. Se reservan (fftSize / 2) texeles;
+     * en cada frame #animate copia las muestras disponibles, hasta un máximo
+     * de (fftSize / 2), intercaladas por par.
      *
      * @private
      */
@@ -137,20 +117,11 @@ export default class Visualizer {
         const Tam = this.#audio.fftSize * 0.5;
 
         // DataTexture conserva un buffer CPU que puede actualizarse sin crear
-        // una textura nueva en cada frame.
-        this.#waveformTexture = new THREE.DataTexture(new Uint8Array(Tam), Tam, 1, THREE.RedFormat);
+        // una textura nueva en cada frame. El formato RG intercala los canales:
+        // data[2i] = waveform[i] y data[2i+1] = spectrum[i].
+        this.#audioTexture = new THREE.DataTexture(new Uint8Array(Tam * 2), Tam, 1, THREE.RGFormat);
 
-        this.#waveformTexture.needsUpdate = true;
-
-        this.#fftTexture = new THREE.DataTexture(new Uint8Array(Tam), Tam, 1, THREE.RedFormat);
-        this.#fftTexture.needsUpdate = true;
-
-        this.#fftHistoryTexture = new THREE.DataTexture(this.#audio.fftHistory, this.#audio.fftHistoryWidth, this.#audio.fftHistoryHeight, THREE.RedFormat);
-        this.#fftHistoryTexture.needsUpdate = true;
-        this.#fftHistoryTexture.minFilter = THREE.LinearFilter;
-        this.#fftHistoryTexture.magFilter = THREE.LinearFilter;
-        this.#fftHistoryTexture.wrapS = THREE.ClampToEdgeWrapping;
-        this.#fftHistoryTexture.wrapT = THREE.RepeatWrapping;
+        this.#audioTexture.needsUpdate = true;
     }
 
 
@@ -165,20 +136,7 @@ export default class Visualizer {
 
         this.#uniforms = {
             uTime   : { value : 0 },
-            uFrame  : { value : 0 },
             uVolume : { value : 0 },
-
-            uBass   : { value : 0 },
-            uMid    : { value : 0 },
-            uTreble : { value : 0 },
-
-            uBassPeak   : { value : 0 },
-            uMidPeak    : { value : 0 },
-            uTreblePeak : { value : 0 },
-
-            uBeat       : { value : 0 },
-            uMidBeat    : { value : 0 },
-            uTrebleBeat : { value : 0 },
 
             // Bandas musicales específicas
             uKick  : { value : 0 },
@@ -192,37 +150,15 @@ export default class Visualizer {
             uVoicePeak : { value : 0 },
             uHiHatPeak : { value : 0 },
 
-            uFlux     : { value: 0.0 },
-            uCentroid : { value: 0.0 },
-
-            uBPM       : { value : 0 },
-            uBeatPhase : { value : 0 },
-            uBeatNumber : { value : 0 },
             uEvent     : { value : 0 },
             uEventScore : { value : 0 },
             uEventDuration : { value : 0 },
             uEventTime : { value : 0 },
 
-            uWaveform : { value : this.#waveformTexture },
-            uSpectrum : { value : this.#fftTexture },
-            
-            uFFTHistory         : { value : this.#fftHistoryTexture },
-            uFFTHistoryOffset   : { value : 0 },
+            // Canal R = forma de onda, canal G = espectro
+            uAudio : { value : this.#audioTexture },
 
-            uResolution         : { value : new THREE.Vector2(window.innerWidth, window.innerHeight) },
-
-            // Mouse
-            uMouse          : { value : new THREE.Vector2(0.5, 0.5) },
-            // Movimiento del ratón desde el frame anterior
-            uMouseDelta     : { value : new THREE.Vector2() },
-            // Rueda del ratón acumulada
-            uWheel          : { value : 0 },
-            // Botones principales
-            uMouseMiddle    : { value : 0 },
-            uMouseRight     : { value : 0 },
-            // Botones laterales
-            uMouseButton4   : { value : 0 },
-            uMouseButton5   : { value : 0 }            
+            uResolution         : { value : new THREE.Vector2(window.innerWidth, window.innerHeight) }
         };
     }
 
@@ -261,11 +197,6 @@ export default class Visualizer {
      */
     #registerEvents() {
         window.addEventListener("resize", () => this.#onResize());
-        window.addEventListener("mousemove", this.#onMouseMove);
-//        window.addEventListener("wheel", this.#onWheel, { passive: true });
-
-        window.addEventListener("mousedown", this.#onMouseDown);
-        window.addEventListener("mouseup", this.#onMouseUp);
     }
 
 
@@ -279,35 +210,6 @@ export default class Visualizer {
         this.#renderer.setSize(window.innerWidth, window.innerHeight);
         this.#uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
     }
-
-    #onMouseMove = (event) => {
-        const x = event.clientX / window.innerWidth;
-        const y = 1.0 - (event.clientY / window.innerHeight);
-        this.#mouse.set(x, y);
-    };
-
-    #onMouseDown = (event) => {
-        switch (event.button) {
-//            case 0: this.#mouseLeft    = 1; break;
-            case 1: this.#mouseMiddle  = 1; break;
-            case 2: this.#mouseRight   = 1; break;
-            case 3: this.#mouseButton4 = 1; break;
-            case 4: this.#mouseButton5 = 1; break;
-        }
-//        console.log("md " + event.button);
-    };    
-
-    #onMouseUp = (event) => {
-        switch (event.button) {
-//            case 0: this.#mouseLeft    = 0; break;
-            case 1: this.#mouseMiddle  = 0; break;
-            case 2: this.#mouseRight   = 0; break;
-            case 3: this.#mouseButton4 = 0; break;
-            case 4: this.#mouseButton5 = 0; break;
-        }
-  //      console.log("mu " + event.button);
-
-    };    
 
 /*    #onWheel = (event) => {
       this.#wheel += Math.sign(-event.deltaY) * 0.1;
@@ -328,49 +230,39 @@ export default class Visualizer {
 
     /**
      * Actualiza una muestra del AudioAnalyzer, copia hasta (fftSize / 2) bytes de cada
-     * buffer al contenido de las texturas, actualiza tiempo/frame/niveles y
+     * buffer al contenido de las texturas, actualiza tiempo/niveles y
      * dibuja la escena. Al final solicita el siguiente frame, manteniendo el
      * bucle activo.
      *
      * El timestamp recibido por requestAnimationFrame se convierte de
-     * milisegundos a segundos para uTime; #frame avanza una unidad por dibujo.
+     * milisegundos a segundos para uTime.
      *
      * @param {number} time Timestamp de requestAnimationFrame en milisegundos.
      * @private
      */
     #animate(time) {
 
-        // Delta del ratón desde el frame anterior
-        this.#mouseDelta.subVectors(this.#mouse, this.#mousePrevious);
-        this.#mousePrevious.copy(this.#mouse);
-
         // AudioAnalyzer reutiliza sus TypedArrays; se copian sus primeras (fftSize / 2)
-        // muestras a buffers persistentes de DataTexture antes de subirlos a GPU.
+        // muestras al buffer persistente de la textura antes de subirlo a GPU.
         this.#audio.update();
 
-        const Tam = this.#audio.fftSize * 0.5;
+        const Tam       = this.#audio.fftSize * 0.5;
+        const data      = this.#audioTexture.image.data;
+        const wave      = this.#audio.waveform;
+        const spectrum  = this.#audio.spectrum;
 
-        this.#waveformTexture.image.data.set(this.#audio.waveform.subarray(0, Tam));
-        this.#waveformTexture.needsUpdate = true;
-        this.#fftTexture.image.data.set(this.#audio.spectrum.subarray(0, Tam));
-        this.#fftTexture.needsUpdate = true;
-        this.#fftHistoryTexture.needsUpdate = true;
-        this.#uniforms.uFFTHistoryOffset.value = this.#audio.fftHistoryWriteRow / this.#audio.fftHistoryHeight;
+        // Intercalado por par: R = waveform[i], G = spectrum[i].
+        for (let i = 0; i < Tam; i++) {
+            data[2 * i]     = wave[i];
+            data[2 * i + 1] = spectrum[i];
+        }
+
+        this.#audioTexture.needsUpdate = true;
 
         // Los uniforms escalares se actualizan en el mismo frame que las
         // texturas para que el shader lea una instantánea coherente del audio.
         this.#uniforms.uTime.value          = time * 0.001;
-        this.#uniforms.uFrame.value         = this.#frame++;
-        this.#uniforms.uBass.value          = this.#audio.bass;
-        this.#uniforms.uMid.value           = this.#audio.mid;
-        this.#uniforms.uTreble.value        = this.#audio.treble;
         this.#uniforms.uVolume.value        = this.#audio.volume;
-        this.#uniforms.uBeat.value          = this.#audio.beat;
-        this.#uniforms.uBassPeak.value      = this.#audio.bassPeak;
-        this.#uniforms.uMidPeak.value       = this.#audio.midPeak;
-        this.#uniforms.uTreblePeak.value    = this.#audio.treblePeak;        
-        this.#uniforms.uMidBeat.value       = this.#audio.midBeat;
-        this.#uniforms.uTrebleBeat.value    = this.#audio.trebleBeat;
         this.#uniforms.uKick.value          = this.#audio.kick;
         this.#uniforms.uSnare.value         = this.#audio.snare;
         this.#uniforms.uVoice.value         = this.#audio.voice;
@@ -379,27 +271,10 @@ export default class Visualizer {
         this.#uniforms.uSnarePeak.value     = this.#audio.snarePeak;
         this.#uniforms.uVoicePeak.value     = this.#audio.voicePeak;
         this.#uniforms.uHiHatPeak.value     = this.#audio.hihatPeak;        
-        this.#uniforms.uFlux.value          = this.#audio.flux;
-        this.#uniforms.uCentroid.value      = this.#audio.centroid;
-        this.#uniforms.uBPM.value           = this.#audio.bpm;
-        this.#uniforms.uBeatPhase.value     = this.#audio.beatPhase;
-        this.#uniforms.uBeatNumber.value    = this.#audio.beatNumber;
         this.#uniforms.uEvent.value         = this.#audio.eventPhase;
         this.#uniforms.uEventScore.value    = this.#audio.eventScore;
         this.#uniforms.uEventDuration.value = this.#audio.eventDuration;
         this.#uniforms.uEventTime.value     = this.#audio.eventTime;
-
-        // Mouse
-        this.#uniforms.uMouse.value.copy(this.#mouse);
-        this.#uniforms.uMouseDelta.value.copy(this.#mouseDelta);
-//        this.#uniforms.uWheel.value = this.#wheel;
-
-//        this.#uniforms.uMouseLeft.value   = this.#mouseLeft;
-        this.#uniforms.uMouseMiddle.value = this.#mouseMiddle;
-        this.#uniforms.uMouseRight.value  = this.#mouseRight;
-
-        this.#uniforms.uMouseButton4.value = this.#mouseButton4;
-        this.#uniforms.uMouseButton5.value = this.#mouseButton5;
 
         // Renderizado
         if (this.#shaderReady) {
@@ -418,11 +293,7 @@ export default class Visualizer {
     setShader(index = 0) {
         const shaderIndex = Number(index);
 
-        if (
-            !Number.isInteger(shaderIndex) ||
-            shaderIndex < 0 ||
-            shaderIndex >= shaders.shaders.length
-        ) {
+        if (!Number.isInteger(shaderIndex) || shaderIndex < 0 || shaderIndex >= shaders.shaders.length) {
             return;
         }
 
@@ -443,7 +314,8 @@ export default class Visualizer {
     async #compileShader(material, scene, shaderIndex, generation) {
         try {
             await this.#renderer.compileAsync(scene, this.#camera);
-        } catch (error) {
+        } 
+        catch (error) {
             material.dispose();
             if (generation === this.#shaderChangeGeneration) {
                 this.#shaderCompilePending = false;

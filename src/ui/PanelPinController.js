@@ -57,6 +57,7 @@ export default class PanelPinController {
         const value = Boolean(pinned);
 
         this.#panel.classList.toggle("is-pinned", value);
+        this.#button.textContent = value ? "📍" : "📌";
         this.#button.setAttribute("aria-pressed", String(value));
         this.#button.title = value ? "Soltar panel" : "Fijar panel";
         this.#button.setAttribute(

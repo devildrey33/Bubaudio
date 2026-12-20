@@ -1,29 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-    analyzeEnvelope,
     analyzeEventsFromFeatures
 } from "./bpmWorker.js";
-
-test("estimates BPM from a bounded live envelope", () => {
-    const sampleRate = 25;
-    const samples = new Float32Array(sampleRate * 30);
-    const beatPeriod = sampleRate * 60 / 120;
-    for (let i = 0; i < samples.length; i++) {
-        const phase = (i % beatPeriod) / beatPeriod;
-        samples[i] = phase < 0.16 ? 1 : 0;
-    }
-
-    const result = analyzeEnvelope(samples, sampleRate);
-    assert.ok(result.bpm >= 110 && result.bpm <= 130, `BPM was ${result.bpm}`);
-    assert.ok(result.confidence > 0);
-});
-
-test("waits for enough live samples before estimating BPM", () => {
-    const result = analyzeEnvelope(new Float32Array(100), 25);
-    assert.equal(result.bpm, 0);
-    assert.equal(result.confidence, 0);
-});
 
 test("detects events across the selected full-track segment", () => {
     const intensityCurve = Array.from({ length: 600 }, (_, index) => ({

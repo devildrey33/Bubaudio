@@ -1,8 +1,8 @@
-// BARRAS 3D — THREE.ShaderMaterial con beats instrumentales y memoria FFT.
+// BARRAS 3D — THREE.ShaderMaterial con beats instrumentales y textura de audio.
 // 1024 barras = 32x32, sobre una base de 64x64 unidades.
 // Cambia GRID_SIZE a 64.0 si quieres 4096 barras (64x64).
-// Audio resumido [0,1]; texturas horizontales, amplitud en canal R.
-// uWaveform y uSpectrum [0,1], amplitud en canal R.
+// Audio resumido [0,1]; la textura uAudio lleva la forma de onda en el
+// canal R y el espectro en el canal G (readme.shaders.md).
 // Rayos con intersecciones exactas de cajas y recorrido DDA por la rejilla.
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -13,19 +13,22 @@ precision mediump float;
 varying vec2 vUv;
 uniform float uTime;
 uniform vec2 uResolution;
-uniform float uBass;
-uniform float uMid;
-uniform float uTreble;
 uniform float uVolume;
-uniform float uBeat;
-uniform float uMidBeat;
-uniform float uTrebleBeat;
+
+// Bandas musicales actuales (readme.shaders.md).
+uniform float uKick;
+uniform float uVoice;
+uniform float uHiHat;
+
+// Picos / transitorios.
 uniform float uKickPeak;
 uniform float uSnarePeak;
 uniform float uVoicePeak;
 uniform float uHiHatPeak;
-uniform sampler2D uSpectrum;
-uniform sampler2D uWaveform;
+
+// Textura 1D de audio (fftSize/2 x 1): canal R = forma de onda temporal,
+// canal G = espectro de frecuencias.
+uniform sampler2D uAudio;
 
 // ---------- CONTROLES RAPIDOS ----------
 // valores para retocar la respuesta sin buscar constantes por el shader.
@@ -92,25 +95,28 @@ vec2 boxInterval(vec3 ro, vec3 inv, vec3 lo, vec3 hi) {
 // x = altura; y = energia; z = posicion normalizada en el espectro.
 float smoothSpectrum(float x) {
     // Promedio de cinco bins vecinos para evitar saltos entre barras.
-    float texel = 1.0 / 1024.0;
-    float value = texture2D(uSpectrum, vec2(clamp(x - 2.0 * texel, 0.002, 0.998), 0.5)).r;
-    value += texture2D(uSpectrum, vec2(clamp(x - texel, 0.002, 0.998), 0.5)).r * 2.0;
-    value += texture2D(uSpectrum, vec2(clamp(x, 0.002, 0.998), 0.5)).r * 3.0;
-    value += texture2D(uSpectrum, vec2(clamp(x + texel, 0.002, 0.998), 0.5)).r * 2.0;
-    value += texture2D(uSpectrum, vec2(clamp(x + 2.0 * texel, 0.002, 0.998), 0.5)).r;
+    // La textura tiene (fftSize / 2) = 2048 texeles con el ajuste por defecto.
+    float texel = 1.0 / 2048.0;
+    float value = texture2D(uAudio, vec2(clamp(x - 2.0 * texel, 0.002, 0.998), 0.5)).g;
+    value += texture2D(uAudio, vec2(clamp(x - texel, 0.002, 0.998), 0.5)).g * 2.0;
+    value += texture2D(uAudio, vec2(clamp(x, 0.002, 0.998), 0.5)).g * 3.0;
+    value += texture2D(uAudio, vec2(clamp(x + texel, 0.002, 0.998), 0.5)).g * 2.0;
+    value += texture2D(uAudio, vec2(clamp(x + 2.0 * texel, 0.002, 0.998), 0.5)).g;
     return sat(value / 9.0);
 }
 
+// Los transitorios retirados uBeat/uMidBeat/uTrebleBeat se sustituyen por
+// los picos musicales actuales: bombo, caja y hi-hat.
 float kickPulse() {
-    return sat(max(uBeat, uKickPeak));
+    return sat(uKickPeak);
 }
 
 float midPulse() {
-    return sat(max(uMidBeat, uVoicePeak));
+    return sat(max(uSnarePeak, uVoicePeak));
 }
 
 float treblePulse() {
-    return sat(max(uTrebleBeat, uHiHatPeak));
+    return sat(uHiHatPeak);
 }
 
 vec3 barData(vec2 cell) {
@@ -121,15 +127,15 @@ vec3 barData(vec2 cell) {
     float lowWeight = 1.0 - smoothstep(0.04, 0.25, frequency);
     float highWeight = smoothstep(0.25, 0.80, frequency);
     float midWeight = max(0.0, 1.0 - lowWeight - highWeight);
-    float band = sat(uBass) * lowWeight + sat(uMid) * midWeight
-               + sat(uTreble) * highWeight;
+    float band = sat(uKick) * lowWeight + sat(uVoice) * midWeight
+               + sat(uHiHat) * highWeight;
     float transient = kickPulse() * lowWeight
                     + midPulse() * midWeight
                     + treblePulse() * highWeight;
 
     float height = 0.35 + 26.0 * pow(energy, 0.78)
                  * (0.60 + 0.25 * sat(uVolume) + 0.15 * band)
-                 * (1.0 + 0.10 * sat(uBeat) + 0.12 * transient);
+                 * (1.0 + 0.10 * sat(uKickPeak) + 0.12 * transient);
     return vec3(min(height, MAX_HEIGHT - 0.1), energy, frequency);
 }
 
@@ -210,7 +216,7 @@ vec3 barPalette(float frequency, float heightRatio) {
     float light = smoothstep(0.04, 0.88, heightRatio);
     float neonEdge = smoothstep(0.62, 1.0, heightRatio);
     color *= 0.15 + 0.85 * light;
-    color += color * neonEdge * (0.16 + 0.18 * sat(uBeat));
+    color += color * neonEdge * (0.16 + 0.18 * sat(uKickPeak));
     return color;
 }
 
@@ -229,7 +235,7 @@ vec3 shadeBar(vec3 p, vec3 rd, vec3 normal, vec3 data) {
     float led = mix(1.0 - stripe * 0.38, 1.0, top);
     vec3 color = base * (0.26 + 0.65 * diffuse) * led;
     color += base * (0.12 + 0.40 * data.y + 0.20 * sat(uVolume));
-    color += base * fresnel * (0.18 + 0.35 * sat(uTreble));
+    color += base * fresnel * (0.18 + 0.35 * sat(uHiHat));
     color += vec3(0.65, 0.85, 1.0) * specular * 0.45;
     color += mix(base, vec3(0.8, 0.95, 1.0), 0.45)
            * top * (0.25 + 0.70 * data.y
@@ -255,7 +261,7 @@ vec3 shadeBar(vec3 p, vec3 rd, vec3 normal, vec3 data) {
     float energeticBar = smoothstep(0.54, 0.82, data.y);
     float trailActivation = fastMotion * energeticBar;
     float normalizedY = sat(p.y / max(data.x, 0.01));
-    float trailPhase = fract(normalizedY * 0.82 - uTime * (0.85 + 0.35 * sat(uBass))
+    float trailPhase = fract(normalizedY * 0.82 - uTime * (0.85 + 0.35 * sat(uKick))
                              + data.z * 2.0);
     float trailBand = exp(-abs(trailPhase - 0.32) * 24.0);
     float trailFade = smoothstep(0.02, 0.20, normalizedY)
@@ -264,7 +270,7 @@ vec3 shadeBar(vec3 p, vec3 rd, vec3 normal, vec3 data) {
                           vec3(1.0, 0.04, 0.62),
                           smoothstep(0.25, 0.85, data.z));
     color += trailColor * trailBand * trailFade * trailActivation
-           * (0.16 + 0.48 * sat(uTreble));
+           * (0.16 + 0.48 * sat(uHiHat));
 
     // Halo vertical en la cara superior: da la sensacion de que la barra
     // deja una imagen residual cuando cambia rapidamente de altura.
@@ -280,7 +286,7 @@ vec3 shadeFloor(vec3 p) {
     vec2 edge = min(fraction, 1.0 - fraction) * CELL_SIZE;
     float grid = 1.0 - smoothstep(0.025, 0.11, min(edge.x, edge.y));
     vec3 color = vec3(0.008, 0.016, 0.026);
-    color += vec3(0.025, 0.15, 0.22) * grid * (0.40 + sat(uMid));
+    color += vec3(0.025, 0.15, 0.22) * grid * (0.40 + sat(uVoice));
 
     float pulseRadius = mod(uTime * 12.0, 48.0);
     float pulse = exp(-abs(length(p.xz) - pulseRadius) * 1.5);
@@ -289,35 +295,36 @@ vec3 shadeFloor(vec3 p) {
 }
 
 float smoothWaveform(float x) {
-    float texel = 1.0 / 1024.0;
-    float value = texture2D(uWaveform, vec2(clamp(x - 2.0 * texel, 0.002, 0.998), 0.5)).r;
-    value += texture2D(uWaveform, vec2(clamp(x - texel, 0.002, 0.998), 0.5)).r * 2.0;
-    value += texture2D(uWaveform, vec2(clamp(x, 0.002, 0.998), 0.5)).r * 3.0;
-    value += texture2D(uWaveform, vec2(clamp(x + texel, 0.002, 0.998), 0.5)).r * 2.0;
-    value += texture2D(uWaveform, vec2(clamp(x + 2.0 * texel, 0.002, 0.998), 0.5)).r;
+    // La textura tiene (fftSize / 2) = 2048 texeles con el ajuste por defecto.
+    float texel = 1.0 / 2048.0;
+    float value = texture2D(uAudio, vec2(clamp(x - 2.0 * texel, 0.002, 0.998), 0.5)).r;
+    value += texture2D(uAudio, vec2(clamp(x - texel, 0.002, 0.998), 0.5)).r * 2.0;
+    value += texture2D(uAudio, vec2(clamp(x, 0.002, 0.998), 0.5)).r * 3.0;
+    value += texture2D(uAudio, vec2(clamp(x + texel, 0.002, 0.998), 0.5)).r * 2.0;
+    value += texture2D(uAudio, vec2(clamp(x + 2.0 * texel, 0.002, 0.998), 0.5)).r;
     return value / 9.0;
 }
 
 float oscilloscopeLineDistance(vec2 uv) {
     float x = clamp(uv.x, 0.002, 0.998);
     float waveform = smoothWaveform(x) * 2.0 - 1.0;
-    float amplitude = 0.105 + 0.035 * sat(uVolume) + 0.025 * sat(uBass);
+    float amplitude = 0.105 + 0.035 * sat(uVolume) + 0.025 * sat(uKick);
     float waveY = 0.78 - waveform * amplitude;
     return abs(uv.y - waveY);
 }
 
 float oscilloscopeBorderMask(vec2 uv) {
-    float lineWidth = (0.0024 + 0.0012 * sat(uTreble)
-                     + 0.0012 * sat(uBeat)) * OSCILLOSCOPE_LINE_THICKNESS * uBass;
-    float borderWidth = lineWidth * OSCILLOSCOPE_BORDER_THICKNESS * uBass + 0.0012;
+    float lineWidth = (0.0024 + 0.0012 * sat(uHiHat)
+                     + 0.0012 * sat(uKickPeak)) * OSCILLOSCOPE_LINE_THICKNESS * uKick;
+    float borderWidth = lineWidth * OSCILLOSCOPE_BORDER_THICKNESS * uKick + 0.0012;
     float distanceToLine = oscilloscopeLineDistance(uv);
     return 1.0 - smoothstep(borderWidth, borderWidth + 0.0025,
                              distanceToLine);
 }
 
 vec3 foregroundOscilloscope(vec2 uv) {
-    float lineWidth = (0.0024 + 0.0012 * sat(uTreble)
-                     + 0.0012 * sat(uBeat)) * OSCILLOSCOPE_LINE_THICKNESS * uBass;
+    float lineWidth = (0.0024 + 0.0012 * sat(uHiHat)
+                     + 0.0012 * sat(uKickPeak)) * OSCILLOSCOPE_LINE_THICKNESS * uKick;
     float distanceToLine = oscilloscopeLineDistance(uv);
     float line = 1.0 - smoothstep(lineWidth, lineWidth + 0.0025,
                                    distanceToLine);
@@ -345,9 +352,9 @@ vec3 animatedBackground(vec2 uv, float aspect) {
     // Pulso de graves: mezcla el resumen y los primeros bins del espectro.
     // Se limita para que el fondo respire sin robar protagonismo a las barras.
     float lowRhythm = sat(0.55 * smoothSpectrum(0.025)
-                         + BASS_BACKGROUND_GAIN * sat(uBass)
+                         + BASS_BACKGROUND_GAIN * sat(uKick)
                          + 0.20 * sat(uKickPeak));
-    float bassBreath = 1.0 + lowRhythm * (0.035 + 0.025 * sat(uBeat));
+    float bassBreath = 1.0 + lowRhythm * (0.035 + 0.025 * sat(uKickPeak));
     p /= bassBreath;
     float radius = length(p);
     vec3 backgroundTint = dynamicBackgroundPalette(t, 0.15);
@@ -463,7 +470,8 @@ vec3 proceduralBloom(vec2 uv, vec3 sceneColor) {
     // Bloom local de altas luces: conserva el color de cada material y añade
     // una segunda capa suave sin necesitar una textura de framebuffer.
     float peakPulse = max(max(kickPulse(), midPulse()), treblePulse());
-    float beatBlur = sat(max(uBeat, peakPulse));
+    // peakPulse ya incluye los tres picos actuales (el beat retirado era uKickPeak).
+    float beatBlur = peakPulse;
     float blurThreshold = 0.42 - 0.18 * beatBlur;
     float blurPass = smoothstep(blurThreshold, 1.15, brightness);
     vec3 glow = sceneColor * max(brightPass, blurPass)
@@ -480,7 +488,7 @@ vec3 proceduralBloom(vec2 uv, vec3 sceneColor) {
     float movingGlow = 0.5 + 0.5 * sin(t * 0.7 + p.x * 4.0 + p.y * 2.0);
     glow += vec3(0.03, 0.14, 0.30) * centerGlow
           * (0.08 + 0.18 * kickPulse() + 0.16 * treblePulse()
-             + 0.08 * movingGlow * sat(uBass));
+             + 0.08 * movingGlow * sat(uKick));
 
     return glow;
 }
@@ -549,7 +557,7 @@ vec3 floatingOrb(vec2 uv, vec2 position, vec2 previous,
 vec3 floatingLights(vec2 uv) {
     float t = mod(uTime, 600.0);
     vec2 center = vec2(0.50, 0.43);
-    float orbit = 0.055 + 0.025 * sat(uBass);
+    float orbit = 0.055 + 0.025 * sat(uKick);
     vec3 result = vec3(0.0);
 
     // Kick: orbe ámbar grande, con pulso radial.
@@ -648,9 +656,9 @@ void main() {
     float yaw = 1.20 + mod(t * CAMERA_ORBIT_SPEED, 6.28318530718)
               * CAMERA_ORBIT_AMOUNT;
     float elevation = 70.0 + 10.0 * sin(t * 0.052 + 0.7)
-                    + 8.0 * sat(uBass) + 4.0 * sat(uVoicePeak);
+                    + 8.0 * sat(uKick) + 4.0 * sat(uVoicePeak);
     vec3 ro = vec3(cos(yaw) * 92.0, elevation, sin(yaw) * 92.0);
-    vec3 target = vec3(0.0, 8.0 + 2.5 * sat(uBass), 0.0);
+    vec3 target = vec3(0.0, 8.0 + 2.5 * sat(uKick), 0.0);
     vec3 forward = normalize(target - ro);
     vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
     vec3 up = cross(right, forward);

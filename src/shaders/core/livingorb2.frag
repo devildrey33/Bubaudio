@@ -6,38 +6,26 @@ varying vec2 vUv;
 uniform float uTime;
 uniform vec2 uResolution;
 
-// Mouse position in normalized canvas coordinates (0..1).
-uniform vec2 uMouse;
-// Short 0..1 envelope triggered by mouse button 4.
-uniform float uMouseClick4;
+// Uniforms disponibles segun readme.shaders.md. El Visualizer solo provee
+// estos; los antiguos (uMouse, uBass, uBeat, uFlux, uSpectrum, uWaveform...)
+// fueron retirados.
 
-uniform float uBass;
-uniform float uMid;
-uniform float uTreble;
+// Nivel general y bandas musicales.
 uniform float uVolume;
-uniform float uBeat;
-uniform float uMidBeat;
-uniform float uTrebleBeat;
-
 uniform float uKick;
 uniform float uSnare;
 uniform float uVoice;
 uniform float uHiHat;
 
+// Picos / transitorios.
 uniform float uKickPeak;
 uniform float uSnarePeak;
 uniform float uVoicePeak;
 uniform float uHiHatPeak;
 
-uniform float uBassPeak;
-uniform float uMidPeak;
-uniform float uTreblePeak;
-
-uniform float uFlux;
-uniform float uCentroid;
-
-uniform sampler2D uSpectrum;
-uniform sampler2D uWaveform;
+// Textura 1D de audio (fftSize/2 x 1): canal R = forma de onda temporal,
+// canal G = espectro de frecuencias.
+uniform sampler2D uAudio;
 
 #define PI 3.14159265359
 #define TWO_PI 6.28318530718
@@ -270,9 +258,11 @@ void main()
 
     float screenRadius = length(screenUv);
 
-    float beat = clamp(uBeat, 0.0, 1.0);
-    float midBeat = clamp(uMidBeat, 0.0, 1.0);
-    float trebleBeat = clamp(uTrebleBeat, 0.0, 1.0);
+    // Los transitorios retirados uBeat/uMidBeat/uTrebleBeat se sustituyen
+    // por los picos musicales actuales: bombo, caja y hi-hat.
+    float beat = clamp(uKickPeak, 0.0, 1.0);
+    float midBeat = clamp(uSnarePeak, 0.0, 1.0);
+    float trebleBeat = clamp(uHiHatPeak, 0.0, 1.0);
 
     // Instrument envelopes and transient peaks.
     float kick = clamp(max(uKick, uKickPeak * 0.85), 0.0, 1.0);
@@ -280,17 +270,10 @@ void main()
     float voice = clamp(max(uVoice, uVoicePeak * 0.85), 0.0, 1.0);
     float hiHat = clamp(max(uHiHat, uHiHatPeak * 0.85), 0.0, 1.0);
 
-    float bassPeak = clamp(uBassPeak, 0.0, 1.0);
-    float midPeak = clamp(uMidPeak, 0.0, 1.0);
-    float treblePeak = clamp(uTreblePeak, 0.0, 1.0);
-
-    float flux = clamp(uFlux, 0.0, 1.0);
-    float varcentroid = clamp(uCentroid, 0.0, 1.0);
-
-    // Transient combinations used by the three creatures.
-    float kickPulse = max(kick, max(bassPeak * 0.65, beat));
-    float snarePulse = max(snare, max(treblePeak * 0.45, trebleBeat));
-    float voicePulse = max(voice, max(midPeak * 0.45, midBeat));
+    // Los antiguos uFlux y uCentroid no tienen equivalente directo en el
+    // readme; se aproximan con el pico del bombo y la banda de voz.
+    float flux = clamp(uKickPeak, 0.0, 1.0);
+    float varcentroid = clamp(uVoice, 0.0, 1.0);
 
     vec3 deepBlue = vec3(0.008, 0.015, 0.09);
     vec3 blue = vec3(0.015, 0.18, 0.65);
@@ -304,9 +287,9 @@ void main()
     // ----------------------------------------
 
     float audioEnergy = clamp(
-        uBass * 0.35 +
-        uMid * 0.2 +
-        uTreble * 0.1 +
+        uKick * 0.35 +
+        uVoice * 0.2 +
+        uHiHat * 0.1 +
         uVolume * 0.25 +
         beat * 0.1 +
         midBeat * 0.1 +
@@ -333,7 +316,7 @@ void main()
             screenUv.x * 0.7 +
             screenUv.y * 0.9 +
             t * 0.16 +
-            uTreble * 0.8 +
+            uHiHat * 0.8 +
             (varcentroid - 0.5) * 1.2
         ),
         0.0,
@@ -539,15 +522,16 @@ void main()
         float angle = atan(uv.y, uv.x);
         float angle01 = fract(angle / TWO_PI);
 
+        // Canal R de uAudio = forma de onda; canal G = espectro.
         float wave = texture2D(
-            uWaveform,
-            vec2(angle01, 0.0)
+            uAudio,
+            vec2(angle01, 0.5)
         ).r * 2.0 - 1.0;
 
         float fft = texture2D(
-            uSpectrum,
-            vec2(angle01, 0.0)
-        ).r;
+            uAudio,
+            vec2(angle01, 0.5)
+        ).g;
 
         // ----------------------------------------
         // ORGANIC BODY
@@ -633,14 +617,14 @@ void main()
                 float audioIndex = fract((id + 0.5) / armCount);
 
                 float armWave = texture2D(
-                    uWaveform,
-                    vec2(audioIndex, 0.0)
+                    uAudio,
+                    vec2(audioIndex, 0.5)
                 ).r * 2.0 - 1.0;
 
                 float armFFT = texture2D(
-                    uSpectrum,
-                    vec2(audioIndex, 0.0)
-                ).r;
+                    uAudio,
+                    vec2(audioIndex, 0.5)
+                ).g;
 
                 float armLength =
                     0.28 +
@@ -900,7 +884,7 @@ void main()
             plasmaColor,
             creatureViolet,
             0.12 + 0.08 * sin(
-                angle * 2.0 - t * 0.3 + uMid * 0.3
+                angle * 2.0 - t * 0.3 + uVoice * 0.3
             )
         );
 
@@ -934,7 +918,7 @@ void main()
         ) * exp(-sphereR * 3.5)
           * (
               0.12 +
-              uBass * 0.35 +
+              uKick * 0.35 +
               beat * 0.25 +
               creatureKick * 0.12
           );
@@ -952,19 +936,16 @@ void main()
         vec2 facePosition = uv / max(bodyRadius, 0.001);
 
         // ----------------------------------------
-        // MOUSE-TRACKING GAZE
+        // ANIMATED GAZE
         // ----------------------------------------
 
-        // Convert the normalized mouse position to the same aspect-corrected
-        // coordinate system used by screenUv.
-        vec2 mouseScreen = uMouse * 2.0 - 1.0;
-        mouseScreen.x *= aspect;
-
-        // Find the mouse relative to this creature and then to its eye.
-        // Each creature therefore looks toward the cursor from its own position.
-        vec2 mouseFacePosition =
-            ((mouseScreen - creatureCenter) / creatureScale)
-            / max(bodyRadius, 0.001);
+        // La mirada hacia el cursor (uMouse) se retiro del Visualizer; cada
+        // criatura mira alrededor con un recorrido suave basado en uTime y
+        // una fase propia, para que no se sincronicen entre ellas.
+        vec2 gazeTarget = vec2(
+            sin(t * 0.37 + creatureId * 2.1),
+            sin(t * 0.29 + creatureId * 1.3) * 0.5
+        ) * 0.45;
 
         vec2 eyeCenter = vec2(0.0, 0.02);
         vec2 eyeScale =
@@ -972,23 +953,23 @@ void main()
             vec2(0.43, 0.59) * redGroup +
             vec2(0.34, 0.31) * greenGroup;
 
-        vec2 mouseEyePosition = (mouseFacePosition - eyeCenter) / eyeScale;
-        float mouseGazeDistance = length(mouseEyePosition);
+        vec2 gazeEyePosition = (gazeTarget - eyeCenter) / eyeScale;
+        float gazeDistance = length(gazeEyePosition);
 
         // Limit iris travel so it remains inside the eyeball.
-        vec2 gaze = mouseEyePosition
-                  * min(1.0, 0.30 / max(mouseGazeDistance, 0.001));
+        vec2 gaze = gazeEyePosition
+                  * min(1.0, 0.30 / max(gazeDistance, 0.001));
 
-        // uMouseClick4 is a decaying envelope supplied by JavaScript.
-        float eyeFlash = clamp(uMouseClick4, 0.0, 1.0);
+        // El flash del ojo (antes uMouseClick4) se dispara con el pico del bombo.
+        float eyeFlash = clamp(uKickPeak, 0.0, 1.0);
 
         vec4 eye = renderEye(
             facePosition,
             eyeCenter,
             eyeScale,
             gaze,
-            uBass,
-            uTreble,
+            uKick,
+            uHiHat,
             creatureBassBeat,
             creatureMidBeat,
             creatureTrebleBeat,
@@ -1006,8 +987,8 @@ void main()
         plasmaColor = mix(plasmaColor, eye.rgb, eye.a);
 
         // Six small independent sensory eyes surround the green organism's
-        // central eye. They use the same mouse gaze, but remain individually
-        // positioned around the bell-shaped core.
+        // central eye. They track the same animated gaze, but remain
+        // individually positioned around the bell-shaped core.
         if (greenGroup > 0.5)
         {
             for (int sensorIndex = 0; sensorIndex < 6; sensorIndex++)
@@ -1019,19 +1000,19 @@ void main()
                     sin(sensorAngle) * 0.69
                 );
                 vec2 sensorScale = vec2(0.105, 0.105);
-                vec2 sensorMousePosition =
-                    (mouseFacePosition - sensorCenter) / sensorScale;
-                float sensorMouseDistance = length(sensorMousePosition);
-                vec2 sensorGaze = sensorMousePosition
-                    * min(1.0, 0.22 / max(sensorMouseDistance, 0.001));
+                vec2 sensorGazePosition =
+                    (gazeTarget - sensorCenter) / sensorScale;
+                float sensorGazeDistance = length(sensorGazePosition);
+                vec2 sensorGaze = sensorGazePosition
+                    * min(1.0, 0.22 / max(sensorGazeDistance, 0.001));
 
                 vec4 sensorEye = renderEye(
                     facePosition,
                     sensorCenter,
                     sensorScale,
                     sensorGaze,
-                    uBass,
-                    uTreble,
+                    uKick,
+                    uHiHat,
                     creatureBassBeat,
                     creatureMidBeat,
                     creatureTrebleBeat,
@@ -1060,7 +1041,7 @@ void main()
             0.5 + 0.5 * sin(angle * 3.0 + t)
         );
 
-        tentacleColor += creaturePink * uTreble * 0.2;
+        tentacleColor += creaturePink * uHiHat * 0.2;
 
         // HiHat increases the fine filament brightness.
         tentacleColor += creatureWhite * creatureHiHat * 0.12;
@@ -1150,7 +1131,9 @@ void main()
     // BOTTOM OSCILLOSCOPE
     // ----------------------------------------
 
-    const float WAVEFORM_SIZE = 1024.0;
+    // La textura de audio tiene (fftSize / 2) = 2048 texeles con el ajuste
+    // por defecto del analizador.
+    const float WAVEFORM_SIZE = 2048.0;
 
     float waveformPosition = clamp(vUv.x, 0.0, 1.0)
                            * (WAVEFORM_SIZE - 1.0);
@@ -1158,20 +1141,21 @@ void main()
     float waveformIndex = floor(waveformPosition);
     float waveformBlend = fract(waveformPosition);
 
+    // Canal R de uAudio = forma de onda temporal.
     float waveformSampleA = texture2D(
-        uWaveform,
+        uAudio,
         vec2(
             (waveformIndex + 0.5) / WAVEFORM_SIZE,
-            0.0
+            0.5
         )
     ).r;
 
     float waveformSampleB = texture2D(
-        uWaveform,
+        uAudio,
         vec2(
             (min(waveformIndex + 1.0, WAVEFORM_SIZE - 1.0) + 0.5)
             / WAVEFORM_SIZE,
-            0.0
+            0.5
         )
     ).r;
 

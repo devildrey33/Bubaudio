@@ -42,11 +42,12 @@ function getTrackFeatures(path) {
 }
 
 /**
- * Encapsula el análisis de BPM en un Web Worker.
+ * Encapsula la detección de eventos en un Web Worker.
  *
- * Las pistas pequeñas se decodifican con AudioContext.decodeAudioData. Las
- * pistas largas obtienen rasgos de toda la canción mediante el decodificador
- * nativo de streaming; el worker calcula sus eventos sin retener PCM completo.
+ * Las pistas pequeñas se decodifican con AudioContext.decodeAudioData y se
+ * analizan directamente en el worker. Las pistas largas obtienen rasgos de
+ * toda la canción mediante el decodificador nativo de streaming; el worker
+ * calcula sus eventos sin retener el PCM completo.
  *
  * Las respuestas obsoletas (de una carga anterior) se ignoran mediante un
  * identificador de petición.
@@ -58,14 +59,10 @@ export default class BpmAnalyzer {
      */
     constructor(audioContext) {
         this.#audioContext = audioContext;
-        this.#worker = null;
-        this.#requestId = 0;
     }
 
     #audioContext;
-    #worker = null;
     #eventWorker = null;
-    #requestId = 0;
     #eventRequestId = 0;
     #eventCallbacks = new Map();
     #destroyed = false;
@@ -111,25 +108,35 @@ export default class BpmAnalyzer {
     }
 
     /**
-     * Inicia el análisis de un archivo de audio.
+     * Detecta eventos en un archivo de audio pequeño.
      *
      * @param {Uint8Array} data Bytes del archivo de audio.
      * @param {(result: {
-     *   bpm: number,
-     *   confidence: number,
-     *   interval: number,
-     *   intensityCurve?: Array<{ time: number, intensity: number }>,
-     *   events?: Array<{ time: number, score: number }>
+     *   intensityCurve: Array<{ time: number, intensity: number }>,
+     *   events: Array<{ time: number, score: number }>
      * }) => void} onResult
      *        Callback invocado cuando el worker devuelve el resultado.
      * @param {(err: unknown) => void} [onError]
      *        Callback invocado si la decodificación o el worker fallan.
      */
     analyze(data, onResult, onError) {
-        const requestId = this.#startWorker(onResult, onError);
-        if (requestId === null) {
+        const requestId = ++this.#eventRequestId;
+        let worker;
+        try {
+            worker = this.#ensureEventWorker();
+        } catch (err) {
+            if (onError) onError(err);
             return;
         }
+
+        this.#eventCallbacks.set(requestId, {
+            resolve: result => onResult(result),
+            reject: err => {
+                if (onError) onError(err);
+                else console.error(err);
+            },
+            startedAt: performance.now()
+        });
 
         // Crear una copia del ArrayBuffer para respetar el offset/longitud
         // de la vista. decodeAudioData desconecta el buffer pasado.
@@ -139,8 +146,6 @@ export default class BpmAnalyzer {
         );
 
         this.#audioContext.decodeAudioData(buffer).then((audioBuffer) => {
-            if (requestId !== this.#requestId || !this.#worker) return;
-
             // Mezclar a mono.
             const channels = audioBuffer.numberOfChannels;
             const length = audioBuffer.length;
@@ -152,9 +157,10 @@ export default class BpmAnalyzer {
                 }
             }
 
-            this.#worker.postMessage(
+            worker.postMessage(
                 {
                     type: "analyze",
+                    requestId,
                     samples: mono,
                     sampleRate: audioBuffer.sampleRate,
                     eventDetectionOptions: this.#eventDetectionOptions
@@ -162,13 +168,11 @@ export default class BpmAnalyzer {
                 [mono.buffer]
             );
         }).catch((err) => {
-            if (requestId !== this.#requestId) return;
-            if (onError) onError(err);
+            const callback = this.#eventCallbacks.get(requestId);
+            if (!callback) return;
+            this.#eventCallbacks.delete(requestId);
+            callback.reject(err);
         });
-    }
-
-    startEnvelopeAnalysis(onResult, onError) {
-        return this.#startWorker(onResult, onError) !== null;
     }
 
     /**
@@ -210,84 +214,15 @@ export default class BpmAnalyzer {
     }
 
     /**
-     * Envía una ventana temporal acotada de la envolvente para actualizar BPM.
-     *
-     * @param {Float32Array|number[]} samples Intensidad de onset muestreada.
-     * @param {number} sampleRate Frecuencia de la envolvente, en muestras/segundo.
-     */
-    analyzeEnvelope(samples, sampleRate) {
-        if (!this.#worker) {
-            return;
-        }
-
-        const envelope = samples instanceof Float32Array
-            ? samples
-            : Float32Array.from(samples);
-        this.#worker.postMessage(
-            { type: "envelope", samples: envelope, sampleRate },
-            [envelope.buffer]
-        );
-    }
-
-    #startWorker(onResult, onError) {
-        const startedAt = performance.now();
-        this.terminate();
-
-        const requestId = ++this.#requestId;
-        try {
-            this.#worker = new Worker(
-                new URL("./bpmWorker.js", import.meta.url),
-                { type: "module" }
-            );
-        } catch (err) {
-            if (onError) onError(err);
-            return null;
-        }
-
-        this.#worker.onmessage = (event) => {
-            if (requestId !== this.#requestId) return;
-
-            const {
-                type,
-                bpm,
-                confidence,
-                interval,
-                intensityCurve,
-                events,
-                message
-            } = event.data;
-            if (type === "bpm" || type === "bpm-update") {
-                if (type === "bpm") {
-                    console.log("[BpmAnalyzer] Resultado final del worker", {
-                        ...event.data,
-                        elapsedMs: performance.now() - startedAt
-                    });
-                }
-                onResult({ bpm, confidence, interval, intensityCurve, events });
-            } else if (type === "error") {
-                if (onError) {
-                    onError(new Error(message));
-                }
-            }
-        };
-
-        this.#worker.onerror = (err) => {
-            if (requestId !== this.#requestId) return;
-            if (onError) onError(err);
-        };
-
-        return requestId;
-    }
-
-    /**
-     * Termina el worker de BPM offline/en vivo, sin cancelar análisis de eventos.
+     * Termina el worker de análisis y resuelve las peticiones pendientes con
+     * null para que las esperas en curso finalicen sin bloquearse.
      */
     terminate() {
-        if (this.#worker) {
-            this.#worker.terminate();
-            this.#worker = null;
+        if (this.#eventWorker) {
+            this.#eventWorker.terminate();
+            this.#eventWorker = null;
         }
-        this.#requestId++;
+        this.#rejectEventCallbacks(null);
     }
 
     destroy() {
@@ -302,7 +237,7 @@ export default class BpmAnalyzer {
 
     #ensureEventWorker() {
         if (this.#destroyed) {
-            throw new Error("El analizador BPM ya fue destruido");
+            throw new Error("El analizador de eventos ya fue destruido");
         }
         if (this.#eventWorker) {
             return this.#eventWorker;

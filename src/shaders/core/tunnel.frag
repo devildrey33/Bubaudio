@@ -16,31 +16,6 @@ uniform vec2 uResolution;
 // Útil para brillo general, intensidad de efectos o reactividad global.
 uniform float uVolume;
 
-// Energía media de frecuencias graves (20-250 Hz).
-// Adecuado para movimientos lentos, escalado y deformaciones amplias.
-uniform float uBass;
-
-// Energía media de frecuencias medias (250 Hz-4 kHz).
-// Suele contener gran parte de instrumentos melódicos y voces.
-uniform float uMid;
-
-// Energía media de frecuencias agudas (4-16 kHz).
-// Útil para detalles rápidos, destellos y partículas.
-uniform float uTreble;
-
-// Transitorio de graves normalizado (0..1).
-// Genera pulsos cuando los graves aumentan bruscamente.
-// Ideal para disparar eventos visuales sincronizados con el ritmo.
-uniform float uBeat;
-
-// Transitorio de medios normalizado (0..1).
-// Detecta incrementos rápidos en las frecuencias medias.
-uniform float uMidBeat;
-
-// Transitorio de agudos normalizado (0..1).
-// Detecta incrementos rápidos en las frecuencias altas.
-uniform float uTrebleBeat;
-
 // ------------------------------------------------------------------
 // Análisis musical orientado a instrumentos.
 // Todos los valores están normalizados aproximadamente a 0..1.
@@ -51,18 +26,11 @@ uniform float uTrebleBeat;
 // Ideal para pulsaciones, escalado global y expansión de estructuras.
 uniform float uKick;
 
-// Energía asociada a la caja (aprox. 150-300 Hz).
-// Útil para actividad rítmica secundaria y animaciones percusivas.
-uniform float uSnare;
-
 // Energía asociada a voces e instrumentos predominantes
 // de la zona media (aprox. 500-3000 Hz).
 // Funciona bien para deformaciones orgánicas y variaciones cromáticas.
 uniform float uVoice;
 
-// Energía asociada a platos, hi-hats y contenido brillante
-// (aprox. 6-12 kHz).
-// Muy útil para partículas, chispas y microdetalle.
 uniform float uHiHat;
 
 // ------------------------------------------------------------------
@@ -88,13 +56,10 @@ uniform float uVoicePeak;
 // Ideal para generar chispas, partículas y efectos de alta frecuencia.
 uniform float uHiHatPeak;
 
-// Texturas 1D : espectro de frecuencias y forma de onda.
-uniform sampler2D uSpectrum;
-uniform sampler2D uWaveform;
-// Textura 2D : espectrograma 
-uniform sampler2D uFFTHistory;
-// Indice actual del espectrograma
-uniform float uFFTHistoryOffset;
+// Textura 1D de audio (fftSize/2 x 1): canal R = forma de onda temporal,
+// canal G = espectro de frecuencias. Es la unica textura de audio que
+// sube el Visualizer.
+uniform sampler2D uAudio;
 
 #define PI 3.14159265359
 #define TAU 6.28318530718
@@ -152,13 +117,17 @@ vec3 vividPalette(float phase) {
 void main() {
     // Limitar las entradas de audio evita valores fuera del rango esperado.
     float time = max(uTime, 0.0);
-    float bass = clamp(uBass, 0.0, 1.0);
-    float mid = clamp(uMid, 0.0, 1.0);
-    float treble = clamp(uTreble, 0.0, 1.0);
+    // Las bandas retiradas uBass/uMid/uTreble se sustituyen por las bandas
+    // musicales actuales (readme.shaders.md): bombo, voz y hi-hat.
+    float bass = clamp(uKick, 0.0, 1.0);
+    float mid = clamp(uVoice, 0.0, 1.0);
+    float treble = clamp(uHiHat, 0.0, 1.0);
     float volume = clamp(uVolume, 0.0, 1.0);
-    float beat = clamp(uBeat, 0.0, 1.0);
-    float midBeat = clamp(uMidBeat, 0.0, 1.0);
-    float trebleBeat = clamp(uTrebleBeat, 0.0, 1.0);
+    // Los transitorios retirados uBeat/uMidBeat/uTrebleBeat se sustituyen
+    // por los picos musicales actuales: bombo, caja y hi-hat.
+    float beat = clamp(uKickPeak, 0.0, 1.0);
+    float midBeat = clamp(uSnarePeak, 0.0, 1.0);
+    float trebleBeat = clamp(uHiHatPeak, 0.0, 1.0);
     float audioEnergy = clamp(
         bass * 0.3 + mid * 0.25 + treble * 0.2 + volume * 0.25
         + beat * 0.15 + midBeat * 0.12 + trebleBeat * 0.12,
@@ -210,23 +179,27 @@ void main() {
     // Leer la forma de onda interpolando entre texeles. Las muestras se toman
     // en el centro de cada texel y el indice siguiente envuelve en el extremo,
     // evitando escalones en el cierre circular.
-    const float WAVEFORM_SIZE = 1024.0;
+    // La textura de audio tiene (fftSize / 2) = 2048 texeles con el ajuste
+    // por defecto del analizador (fftSize = 4096).
+    const float WAVEFORM_SIZE = 2048.0;
     float waveformPosition = angle01 * WAVEFORM_SIZE;
     float waveformIndex = floor(waveformPosition);
     float waveformBlend = fract(waveformPosition);
+    // El canal R de uAudio contiene la forma de onda, ya centrada en 0.5.
     float waveformSampleA = texture2D(
-        uWaveform,
+        uAudio,
         vec2((waveformIndex + 0.5) / WAVEFORM_SIZE, 0.5)
     ).r;
     float waveformSampleB = texture2D(
-        uWaveform,
+        uAudio,
         vec2((mod(waveformIndex + 1.0, WAVEFORM_SIZE) + 0.5) / WAVEFORM_SIZE, 0.5)
     ).r;
     float waveform = mix(waveformSampleA, waveformSampleB, waveformBlend) * 2.0 - 1.0;
 
-    // El espectro se distribuye alrededor de la circunferencia; el exponente
-    // da mas resolucion visual a las frecuencias bajas.
-    float spectrum = texture2D(uSpectrum, vec2(pow(angle01, 1.35), 0.0)).r;
+    // El espectro (canal G de uAudio) se distribuye alrededor de la
+    // circunferencia; el exponente da mas resolucion visual a las frecuencias
+    // bajas.
+    float spectrum = texture2D(uAudio, vec2(pow(angle01, 1.35), 0.5)).g;
     spectrum = clamp(spectrum, 0.0, 1.0);
 
     // Interseccion del rayo con la pared. La forma de onda, los graves y los
@@ -325,9 +298,9 @@ void main() {
     float spectrumBin = (floor(panelId * 0.5) * BARS_PER_PANEL
                        + barIndex + 0.5) / (10.0 * BARS_PER_PANEL);
     float barLevel = texture2D(
-        uSpectrum,
-        vec2(pow(spectrumBin, 1.35), 0.0)
-    ).r;
+        uAudio,
+        vec2(pow(spectrumBin, 1.35), 0.5)
+    ).g;
     barLevel = clamp(barLevel, 0.0, 1.0);
 
     // Los espacios entre barras conservan su forma vertical. Se limita la

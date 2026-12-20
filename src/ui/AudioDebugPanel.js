@@ -1,15 +1,8 @@
 const LEVELS = [
 
-    { key: "beatNumber", label: "Beat #" },
-    // Bandas generales
+    // Volumen
     { key: "volume",    label: "Volumen" },
-    { key: "bass",      label: "Graves" },
-    { key: "mid",       label: "Medios" },
-    { key: "treble",    label: "Agudos" },
     // Picos
-    { key: "bassPeak",  label: "▲ Graves" },
-    { key: "midPeak",   label: "▲ Medios" },
-    { key: "treblePeak",label: "▲ Agudos" },
 
     // Bandas musicales
     { key: "kick",      label: "Bombo" },
@@ -23,8 +16,6 @@ const LEVELS = [
     { key: "voicePeak", label: "▲ Voz" },
     { key: "hihatPeak", label: "▲ Charles" },
 
-    { key: "flux"    , label: "Flux" },
-    { key: "centroid", label: "Centroid" },
     { key: "eventPhase", label: "Event" },
     { key: "eventScore", label: "Event sc." }
 ];
@@ -37,7 +28,6 @@ export default class AudioDebugPanel {
     #levels = new Map();
     #animationFrame = null;
     #fpsValue;
-    #bpmValue;
     #lastFrameTime = null;
     #fps = 0;
     #collapsed = false
@@ -66,18 +56,8 @@ export default class AudioDebugPanel {
 //        const titleText = document.createElement("span");
 //        titleText.textContent = "Niveles de audio";
 
-        this.#bpmValue = document.createElement("span");
-        this.#bpmValue.className = "audio-debug-fps-value";
-        this.#bpmValue.textContent = "--";
-
-        const bpmLabel = document.createElement("span");
-        bpmLabel.className = "audio-debug-fps-label";
-        bpmLabel.textContent = " BPM";
-
         leftSide.append(
             this.#toggleButton,
-            this.#bpmValue,
-            bpmLabel,
         );
 
         const fpsContainer = document.createElement("span");
@@ -167,39 +147,23 @@ export default class AudioDebugPanel {
     #update(time = performance.now()) {
         for (const level of LEVELS) {
             const rawValue = this.#audio[level.key];
-            const isBeatNumber = level.key === "beatNumber";
             const maxValue = level.key === "eventPhase"
                 ? Math.max(1, this.#audio.events.length)
                 : 1;
-            const value = isBeatNumber
-                ? this.#audio.beatPhase
-                : Math.max(0, Math.min(1, rawValue / maxValue));
+            const value = Math.max(0, Math.min(1, rawValue / maxValue));
             const percent = Math.round(value * 100);
             const elements = this.#levels.get(level.key);
 
             elements.fill.style.width = `${percent}%`;
-            elements.value.textContent = isBeatNumber
-                ? String(rawValue)
-                : level.key === "eventPhase"
-                    ? rawValue.toFixed(2)
-                    : `${percent}%`;
+            elements.value.textContent = level.key === "eventPhase"
+                ? rawValue.toFixed(2)
+                : `${percent}%`;
             elements.meter.setAttribute("aria-valuenow", String(percent));
-            if (level.key === "centroid") {
-                const hue = 240 - (value * 240);
-                elements.fill.style.background = `hsl(${hue}deg 100% 50%)`;
-            } else if (level.key === "eventScore") {
+            if (level.key === "eventScore") {
                 const hue = 210 - (value * 180);
                 elements.fill.style.background = `hsl(${hue}deg 100% 50%)`;
             }
         }
-
-        // BPM
-        const bpm = Math.round(this.#audio.bpm);
-        this.#bpmValue.textContent = bpm > 0 ? bpm : "--";
-        // Mismo degradado que los FPS
-        const bpmNormalized = Math.max(0, Math.min(1, (bpm - 60) / 140));
-        const bpmHue = bpmNormalized * 120;
-        this.#bpmValue.style.color = `hsl(${bpmHue}deg 100% 50%)`;
 
         // FPS
         if (this.#lastFrameTime !== null) {

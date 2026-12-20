@@ -742,7 +742,6 @@ export default class Player extends EventTarget {
             if (atSegmentEnd && !this.#segmentAdvancePending) {
                 this.#segmentAdvancePending = true;
                 audio.pause();
-                this.#audioAnalyzer.finishBpmAnalysis();
                 this.next().catch(error =>
                     console.error("Player: no se pudo avanzar al final del corte CUE", error)
                 );

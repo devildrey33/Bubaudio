@@ -13,13 +13,9 @@ import digitalocean from "./core/digitalocean.frag?raw";
 import espectrograma from "./core/espectrograma.frag?raw";
 import neuralsynapse from "./core/neuralsynapse.frag?raw";
 import blackhole from "./third-party/blackhole.frag?raw";
-import spaceTunnels from "./third-party/spaceTunnels.frag?raw";
 import combustibleVoronoi from "./third-party/combustibleVoronoi.frag?raw";
 import rhodiumLiquidCarbon from "./third-party/rhodiumLiquidCarbon.frag?raw";
 import proteanClouds from "./third-party/proteanClouds.frag?raw";
-import w10 from "./third-party/w10.frag?raw";
-import blue002 from "./third-party/blue002.frag?raw";
-import glassyField from "./third-party/glassyField.frag?raw";
 //import livingorb from "./core/livingorb.frag?raw";
 //import espectrograma from "./core/espectrograma.frag?raw";
 

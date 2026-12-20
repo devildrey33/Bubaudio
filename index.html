@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 
 <head>
@@ -312,6 +312,14 @@
                  tabindex="0"></div>
 
             <div class="panel-header">
+                <button id="library-pin-button"
+                        class="panel-header-icon"
+                        type="button"
+                        title="Fijar panel"
+                        aria-pressed="false"
+                        aria-label="Fijar panel de biblioteca">
+                    📌
+                </button>
                 <span class="panel-header-title">Biblioteca</span>
                 <div class="library-search">
                     <input id="library-search-input"
@@ -321,14 +329,6 @@
                            autocomplete="off"
                            spellcheck="false">
                 </div>
-                <button id="library-pin-button"
-                        class="panel-header-icon"
-                        type="button"
-                        title="Fijar panel"
-                        aria-pressed="false"
-                        aria-label="Fijar panel de biblioteca">
-                    <img src="Img/pin.svg" width="16" height="16" alt="">
-                </button>
 
             </div>
 
@@ -355,14 +355,6 @@
                  tabindex="0"></div>
 
             <div class="panel-header">
-                <button id="queue-pin-button"
-                        class="panel-header-icon"
-                        type="button"
-                        title="Fijar panel"
-                        aria-pressed="false"
-                        aria-label="Fijar panel de cola">
-                    <img src="Img/pin.svg" width="16" height="16" alt="">
-                </button>
                 <span>Cola de reproducción</span>
                 <button id="queue-save-button"
                         type="button"
@@ -376,6 +368,14 @@
                         aria-label="Generar listas"
                         aria-haspopup="menu">
                     🎲
+                </button>
+                <button id="queue-pin-button"
+                        class="panel-header-icon"
+                        type="button"
+                        title="Fijar panel"
+                        aria-pressed="false"
+                        aria-label="Fijar panel de cola">
+                    📌
                 </button>
             </div>
 

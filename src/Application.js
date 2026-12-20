@@ -803,7 +803,20 @@ export default class Application {
      * @private
      */
     #setupWindowPersistence() {
-        const appWindow = getCurrentWindow();
+        // getCurrentWindow() solo existe dentro de Tauri; en un navegador
+        // común (p. ej. npm run dev) lanza un error que abortaría initialize().
+        // El error se registra y se absorbe para no impedir la inicialización.
+        let appWindow;
+        try {
+            appWindow = getCurrentWindow();
+        }
+        catch (error) {
+            console.error(
+                "No se pudo registrar la persistencia del estado de la ventana",
+                error
+            );
+            return;
+        }
 
         appWindow.onMoved(() => this.#scheduleWindowStateSave());
         appWindow.onResized(() => this.#scheduleWindowStateSave());

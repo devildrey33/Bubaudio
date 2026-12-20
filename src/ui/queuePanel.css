@@ -1,4 +1,4 @@
-/* #queue-trigger: 
+﻿/* #queue-trigger: 
    - Un elemento fijo que se ubica en la parte superior derecha de la pantalla.
    - Se utiliza para activar el panel de cola.
 */
@@ -76,11 +76,13 @@
     height: 28px;
     display: grid;
     place-items: center;
+    padding: 0;
     border: 1px solid transparent;
     border-radius: 8px;
     color: var(--queue-accent);
     background: rgba(77, 163, 255, 0.14);
-    font-size: 18px;
+    font-size: 17px;
+    line-height: 1;
     cursor: pointer;
     transition: border-color 120ms ease, background-color 120ms ease;
 }
@@ -457,3 +459,4 @@
     outline: 2px solid rgba(121, 184, 255, 0.72);
     outline-offset: -2px;
 }
+

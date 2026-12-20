@@ -5,29 +5,26 @@ varying vec2 vUv;
 uniform float uTime;
 uniform vec2 uResolution;
 
+// Uniforms disponibles segun readme.shaders.md. El Visualizer solo provee
+// estos; los antiguos (uBass, uBeat, uSpectrum, uWaveform, uFFTHistory...)
+// fueron retirados.
+
+// Nivel general y bandas musicales.
 uniform float uVolume;
-uniform float uBass;
-uniform float uMid;
-uniform float uTreble;
-
-uniform float uBeat;
-uniform float uMidBeat;
-uniform float uTrebleBeat;
-
 uniform float uKick;
 uniform float uSnare;
 uniform float uVoice;
 uniform float uHiHat;
 
+// Picos / transitorios.
 uniform float uKickPeak;
 uniform float uSnarePeak;
 uniform float uVoicePeak;
 uniform float uHiHatPeak;
 
-uniform sampler2D uSpectrum;
-uniform sampler2D uWaveform;
-uniform sampler2D uFFTHistory;
-uniform float uFFTHistoryOffset;
+// Textura 1D de audio (fftSize/2 x 1): canal R = forma de onda temporal,
+// canal G = espectro de frecuencias.
+uniform sampler2D uAudio;
 
 #define PI 3.14159265359
 #define TAU 6.28318530718
@@ -171,9 +168,11 @@ void main() {
 
     float time = max(uTime, 0.0);
 
-    float bass = clamp(uBass, 0.0, 1.0);
-    float mid = clamp(uMid, 0.0, 1.0);
-    float treble = clamp(uTreble, 0.0, 1.0);
+    // Las bandas retiradas uBass/uMid/uTreble se sustituyen por las bandas
+    // musicales actuales: bombo, voz y hi-hat.
+    float bass = clamp(uKick, 0.0, 1.0);
+    float mid = clamp(uVoice, 0.0, 1.0);
+    float treble = clamp(uHiHat, 0.0, 1.0);
     float volume = clamp(uVolume, 0.0, 1.0);
 
     float kick = clamp(uKick, 0.0, 1.0);
@@ -386,19 +385,22 @@ void main() {
         atan(ray.y, ray.x) / TAU + 0.5
     );
 
-    const float WAVE_SIZE = 1024.0;
+    // La textura de audio tiene (fftSize / 2) = 2048 texeles con el ajuste
+    // por defecto del analizador.
+    const float WAVE_SIZE = 2048.0;
 
     float wavePosition = angle01 * WAVE_SIZE;
     float waveIndex = floor(wavePosition);
     float waveBlend = fract(wavePosition);
 
+    // Canal R de uAudio = forma de onda temporal.
     float waveA = texture2D(
-        uWaveform,
+        uAudio,
         vec2((waveIndex + 0.5) / WAVE_SIZE, 0.5)
     ).r;
 
     float waveB = texture2D(
-        uWaveform,
+        uAudio,
         vec2(
             (mod(waveIndex + 1.0, WAVE_SIZE) + 0.5)
             / WAVE_SIZE,
@@ -408,23 +410,27 @@ void main() {
 
     float waveform = mix(waveA, waveB, waveBlend) * 2.0 - 1.0;
 
+    // El espectro es el canal G de uAudio.
     float spectrum = texture2D(
-        uSpectrum,
+        uAudio,
         vec2(
             pow((faceU + 1.0) * 0.5, 1.35),
-            0.0
+            0.5
         )
-    ).r;
+    ).g;
 
     spectrum = clamp(spectrum, 0.0, 1.0);
 
+    // La memoria FFT (uFFTHistory/uFFTHistoryOffset) se retiro del
+    // Visualizer; la posicion de la linea ahora sigue el espectro actual
+    // de uAudio en la misma frecuencia.
     float history = texture2D(
-        uFFTHistory,
+        uAudio,
         vec2(
             clamp((faceU + 1.0) * 0.5, 0.001, 0.999),
-            clamp(uFFTHistoryOffset, 0.001, 0.999)
+            0.5
         )
-    ).r;
+    ).g;
 
     // ------------------------------------------------------------
     // MATERIAL BASE Y PLACAS
@@ -579,10 +585,12 @@ void main() {
         kick * 0.12 +
         kickPeak * 0.20;
 
+    // Los transitorios retirados uBeat/uMidBeat se sustituyen por los picos
+    // del bombo y la caja.
     float frameIntensity =
         0.42 +
-        uBeat * 0.65 +
-        uMidBeat * 0.35;
+        uKickPeak * 0.65 +
+        uSnarePeak * 0.35;
 
     wallColor += cyan *
         frameGlow *
@@ -729,12 +737,12 @@ void main() {
     float faceWaveBlend = fract(faceWaveTexel);
 
     float waveSampleA = texture2D(
-        uWaveform,
+        uAudio,
         vec2((faceWaveIndexA + 0.5) / WAVE_SIZE, 0.5)
     ).r;
 
     float waveSampleB = texture2D(
-        uWaveform,
+        uAudio,
         vec2((faceWaveIndexB + 0.5) / WAVE_SIZE, 0.5)
     ).r;
 
@@ -789,12 +797,12 @@ void main() {
     ) / 64.0;
 
     float barLevel = texture2D(
-        uSpectrum,
+        uAudio,
         vec2(
             clamp(pow(spectrumBin, 1.35), 0.001, 0.999),
-            0.0
+            0.5
         )
-    ).r;
+    ).g;
     barLevel = clamp(barLevel, 0.0, 1.0);
 
     float barGap = smoothstep(0.08, 0.18, barPhase) *
@@ -962,7 +970,9 @@ void main() {
 
     // El impulso se calcula desde el centro de la esfera: no depende
     // de la posicion de reposo ni del desplazamiento de la camara.
-    float beatPulse = clamp(max(uBeat, uMidBeat), 0.0, 1.0);
+    // El impulso retirado (uBeat/uMidBeat) se sustituye por los picos del
+    // bombo y la caja.
+    float beatPulse = clamp(max(uKickPeak, uSnarePeak), 0.0, 1.0);
     float sphereDrive = clamp(
         kick * 0.42 +
         kickPeak * 0.92 +
@@ -1091,9 +1101,11 @@ void main() {
         -pow((screenRadius - portalRadius) / 0.012, 2.0)
     );
 
+    // El beat retirado (uBeat) era el pico del bombo, que ya se suma via
+    // kickPeak: los dos terminos se fusionan en uno.
     color += cyan *
         portalRing *
-        (0.25 + uBeat * 1.1 + kickPeak * 1.5);
+        (0.25 + kickPeak * 2.6);
 
     // ------------------------------------------------------------
     // ACABADO

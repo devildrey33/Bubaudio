@@ -10,26 +10,18 @@
  */
 
 /**
- * Web Worker que estima el BPM, calcula eventos desde rasgos completos o
- * analiza una envolvente en vivo.
+ * Web Worker que calcula eventos desde rasgos completos de una pista o desde
+ * una descarga de PCM local.
  *
- * Recibe los datos PCM mono (Float32Array) y la frecuencia de muestreo,
- * calcula una envolvente de onset (bombo + spectral flux) y aplica
- * autocorrelación para encontrar el intervalo de beat. También resume la
- * intensidad cada 100 ms y detecta cambios estructurales destacados.
+ * Recibe los datos PCM mono (Float32Array) y la frecuencia de muestreo, o
+ * rasgos ya reducidos de toda la canción; resume la intensidad cada 100 ms y
+ * detecta cambios estructurales destacados.
  *
  * El audio largo llega como rasgos ya reducidos; el worker no retiene su PCM.
  */
 
 const FFT_SIZE = 1024;
 const HOP = 256;
-const MIN_LAG_MS = 300;   // 200 BPM
-const MAX_LAG_MS = 1000;  // 60 BPM
-const KICK_MIN_HZ = 40;
-const KICK_MAX_HZ = 100;
-const ONSET_KICK_WEIGHT = 0.7;
-const ONSET_FLUX_WEIGHT = 0.3;
-const OCTAVE_RATIO = 0.7;
 const EVENT_CURVE_SAMPLE_RATE = 10;
 const DEFAULT_EVENT_DETECTION_OPTIONS = {
     minimumSeparationSeconds: 3.5,
@@ -72,140 +64,37 @@ if (typeof self !== "undefined") self.onmessage = async (event) => {
         return;
     }
 
-    if (type === "envelope") {
-        try {
-            self.postMessage({
-                type: "bpm-update",
-                ...analyzeEnvelope(samples, sampleRate)
-            });
-        } catch (err) {
-            self.postMessage({
-                type: "error",
-                message: String(err && err.message ? err.message : err),
-            });
-        }
-        return;
-    }
-
     if (type !== "analyze") return;
 
     try {
         const result = analyze(samples, sampleRate, eventDetectionOptions);
-        self.postMessage({ type: "bpm", ...result });
+        self.postMessage({ type: "events", requestId, ...result });
     } catch (err) {
         self.postMessage({
             type: "error",
+            requestId,
             message: String(err && err.message ? err.message : err),
         });
     }
 };
 
-function analyzeEnvelope(samples, sampleRate) {
-    if (!(samples instanceof Float32Array) || !Number.isFinite(sampleRate) || sampleRate <= 0) {
-        throw new TypeError("La envolvente o su frecuencia de muestreo no son válidas");
-    }
-
-    const frameCount = samples.length;
-    if (frameCount < sampleRate * 8) {
-        return { bpm: 0, confidence: 0, interval: 500 };
-    }
-
-    const envelope = new Float32Array(samples);
-    let smoothed = 0;
-    for (let i = 0; i < frameCount; i++) {
-        const target = Math.max(0, envelope[i]);
-        smoothed = target > smoothed
-            ? smoothed + (target - smoothed) * 0.65
-            : smoothed + (target - smoothed) * 0.08;
-        envelope[i] = smoothed;
-    }
-
-    let mean = 0;
-    for (let i = 0; i < frameCount; i++) mean += envelope[i];
-    mean /= frameCount;
-    for (let i = 0; i < frameCount; i++) envelope[i] -= mean;
-
-    const minLag = Math.max(1, Math.round(sampleRate * MIN_LAG_MS / 1000));
-    const maxLag = Math.min(
-        frameCount - 1,
-        Math.round(sampleRate * MAX_LAG_MS / 1000)
-    );
-    const correlations = new Float32Array(maxLag + 1);
-    let bestLag = 0;
-    let bestCorrelation = 0;
-
-    for (let lag = minLag; lag <= maxLag; lag++) {
-        let sum = 0;
-        for (let i = 0; i < frameCount - lag; i++) {
-            sum += envelope[i] * envelope[i + lag];
-        }
-        correlations[lag] = sum;
-        if (sum > bestCorrelation) {
-            bestCorrelation = sum;
-            bestLag = lag;
-        }
-    }
-
-    if (!bestLag || bestCorrelation <= 0) {
-        return { bpm: 0, confidence: 0, interval: 500 };
-    }
-
-    let interval = bestLag * 1000 / sampleRate;
-    const halfLag = Math.round(bestLag / 2);
-    const doubleLag = bestLag * 2;
-    if (halfLag >= minLag && correlations[halfLag] >= bestCorrelation * OCTAVE_RATIO) {
-        interval = halfLag * 1000 / sampleRate;
-    } else if (doubleLag <= maxLag && correlations[doubleLag] >= bestCorrelation * OCTAVE_RATIO) {
-        interval = doubleLag * 1000 / sampleRate;
-    }
-
-    let totalCorrelation = 0;
-    for (let lag = minLag; lag <= maxLag; lag++) {
-        totalCorrelation += correlations[lag];
-    }
-    const meanCorrelation = totalCorrelation / (maxLag - minLag + 1);
-    const confidence = Math.max(
-        0,
-        Math.min(
-            1,
-            (bestCorrelation - meanCorrelation) /
-                (bestCorrelation + meanCorrelation + 1e-9)
-        )
-    );
-
-    return {
-        bpm: 60000 / interval,
-        confidence,
-        interval
-    };
-}
-
-export { analyzeEnvelope, analyzeEventsFromFeatures };
+export { analyzeEventsFromFeatures };
 
 function analyze(mono, sampleRate, eventDetectionOptions) {
-    const length = mono.length;
     const intensityCurve = buildIntensityCurve(mono, sampleRate);
 
-    const frameCount = Math.floor((length - FFT_SIZE) / HOP) + 1;
+    const frameCount = Math.floor((mono.length - FFT_SIZE) / HOP) + 1;
     if (frameCount < 8) {
         return {
-            bpm: 0,
-            confidence: 0,
-            interval: 500,
             intensityCurve,
             events: [],
         };
     }
 
-    const binHz = sampleRate / FFT_SIZE;
-    const kickMinBin = Math.floor(KICK_MIN_HZ / binHz);
-    const kickMaxBin = Math.floor(KICK_MAX_HZ / binHz);
-
     const re = new Float32Array(FFT_SIZE);
     const im = new Float32Array(FFT_SIZE);
     const prevMag = new Float32Array(FFT_SIZE / 2);
 
-    const kickEnv = new Float32Array(frameCount);
     const flux = new Float32Array(frameCount);
 
     for (let f = 0; f < frameCount; f++) {
@@ -220,13 +109,9 @@ function analyze(mono, sampleRate, eventDetectionOptions) {
 
         fft(re, im);
 
-        let kickSum = 0;
         let fluxSum = 0;
         for (let i = 0; i < FFT_SIZE / 2; i++) {
             const mag = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
-            if (i >= kickMinBin && i <= kickMaxBin) {
-                kickSum += mag;
-            }
             if (f > 0) {
                 const diff = mag - prevMag[i];
                 if (diff > 0) fluxSum += diff;
@@ -234,12 +119,10 @@ function analyze(mono, sampleRate, eventDetectionOptions) {
             prevMag[i] = mag;
         }
 
-        kickEnv[f] = kickSum / (kickMaxBin - kickMinBin + 1);
         flux[f] = fluxSum;
     }
 
-    // Normalizar ambas señales a 0..1.
-    normalize(kickEnv);
+    // Normalizar la señal a 0..1.
     normalize(flux);
     const fluxByPoint = aggregateFlux(flux, intensityCurve.length, sampleRate);
     const events = detectEvents(
@@ -248,76 +131,7 @@ function analyze(mono, sampleRate, eventDetectionOptions) {
         eventDetectionOptions
     );
 
-    // Envolvente de onset con attack/release.
-    const envelope = new Float32Array(frameCount);
-    let env = 0;
-    for (let i = 0; i < frameCount; i++) {
-        const target =
-            kickEnv[i] * ONSET_KICK_WEIGHT + flux[i] * ONSET_FLUX_WEIGHT;
-        env = target > env
-            ? env + (target - env) * 0.65
-            : env + (target - env) * 0.04;
-        envelope[i] = env;
-    }
-
-    // Autocorrelación.
-    const hopMs = (HOP / sampleRate) * 1000;
-    const minLag = Math.round(MIN_LAG_MS / hopMs);
-    const maxLag = Math.round(MAX_LAG_MS / hopMs);
-
-    let mean = 0;
-    for (let i = 0; i < frameCount; i++) mean += envelope[i];
-    mean /= frameCount;
-    for (let i = 0; i < frameCount; i++) envelope[i] -= mean;
-
-    const corr = new Float32Array(maxLag + 1);
-    let bestLag = 0;
-    let bestCorr = 0;
-    for (let lag = minLag; lag <= maxLag; lag++) {
-        let sum = 0;
-        for (let i = 0; i < frameCount - lag; i++) {
-            sum += envelope[i] * envelope[i + lag];
-        }
-        corr[lag] = sum;
-        if (sum > bestCorr) {
-            bestCorr = sum;
-            bestLag = lag;
-        }
-    }
-
-    if (bestLag === 0 || bestCorr <= 0) {
-        return {
-            bpm: 0,
-            confidence: 0,
-            interval: 500,
-            intensityCurve,
-            events,
-        };
-    }
-
-    // Corrección de octava: si el pico a la mitad o al doble del lag es
-    // comparable, el intervalo real es la mitad o el doble.
-    let interval = bestLag * hopMs;
-    const halfLag = Math.round(bestLag / 2);
-    const doubleLag = Math.round(bestLag * 2);
-    if (halfLag >= minLag && corr[halfLag] >= bestCorr * OCTAVE_RATIO) {
-        interval = halfLag * hopMs;
-    } else if (doubleLag <= maxLag && corr[doubleLag] >= bestCorr * OCTAVE_RATIO) {
-        interval = doubleLag * hopMs;
-    }
-
-    // Confianza: pico relativo al promedio de la autocorrelación.
-    let totalCorr = 0;
-    for (let lag = minLag; lag <= maxLag; lag++) totalCorr += corr[lag];
-    const meanCorr = totalCorr / (maxLag - minLag + 1);
-    const confidence = Math.max(
-        0,
-        Math.min(1, (bestCorr - meanCorr) / (bestCorr + meanCorr + 1e-9))
-    );
-
-    const bpm = 60000 / interval;
-
-    return { bpm, confidence, interval, intensityCurve, events };
+    return { intensityCurve, events };
 }
 
 function buildIntensityCurve(samples, sampleRate) {
