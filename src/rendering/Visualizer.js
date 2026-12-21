@@ -55,6 +55,21 @@ export default class Visualizer {
     #shaderCompilePending = false;
     #shaderReady = false;
 
+    // Fracción de la resolución nativa aplicada al renderer (0.1–1). Se
+    // inicializa desde la preferencia guardada y se reaplica en cada resize.
+    #quality = Visualizer.QUALITY;
+
+    // Factor de resolución interna por defecto. 1 = nativo; 0.75 = 56% de los píxeles.
+    static QUALITY = 0.75;
+
+    // Acumuladores de medición de rendimiento por fase del frame. Se volcan
+    // como medias una vez por segundo desde #animate.
+    #perfAudio   = 0;
+    #perfData    = 0;
+    #perfRender  = 0;
+    #perfFrames  = 0;
+    #perfLastLog = 0;
+
     /**
      * Construye la escena, texturas, uniforms y material, e instala el listener
      * de redimensionamiento. El render loop se inicia por separado con start().
@@ -62,8 +77,10 @@ export default class Visualizer {
      * @param {AudioAnalyzer} audio Analizador que alimentará el visualizador.
      * @param {CompileShaderPanel} compileShaderPanel Aviso de compilación.
      * @param {number} initialShaderIndex Índice del shader inicial.
+     * @param {number} [initialQuality] Fracción de la resolución nativa (0.1–1);
+     *        un valor no numérico se sustituye por Visualizer.QUALITY.
      */
-    constructor(audio, compileShaderPanel, initialShaderIndex = 0) {
+    constructor(audio, compileShaderPanel, initialShaderIndex = 0, initialQuality = Visualizer.QUALITY) {
         this.#audio = audio;
         this.#compileShaderPanel = compileShaderPanel;
         const shaderIndex = Number(initialShaderIndex);
@@ -74,6 +91,11 @@ export default class Visualizer {
                 ? shaderIndex
                 : 0;
         this.#activeShaderIndex = this.#shaderIndex;
+        const quality = Number(initialQuality);
+        this.#quality =
+            Number.isFinite(quality)
+                ? Math.max(0.1, Math.min(1, quality))
+                : Visualizer.QUALITY;
         this.#createScene();
         this.#createTextures();
         this.#createUniforms();
@@ -96,12 +118,11 @@ export default class Visualizer {
         this.#camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
         this.#renderer = new THREE.WebGLRenderer({ antialias : true });
         this.#renderer.setSize(window.innerWidth, window.innerHeight);
+        this.#applyPixelRatio();
 
         // El renderer crea y posee este canvas; la clase lo expone mediante
         // canvas para que otras partes de la aplicación puedan consultarlo.
-        document.body.appendChild(
-            this.#renderer.domElement
-        );
+        document.body.appendChild(this.#renderer.domElement);
     }
 
 
@@ -208,7 +229,23 @@ export default class Visualizer {
      */
     #onResize() {
         this.#renderer.setSize(window.innerWidth, window.innerHeight);
+        this.#applyPixelRatio();
+
         this.#uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
+    }
+
+
+    /**
+     * Aplica el pixel ratio interno del renderer: devicePixelRatio limitado
+     * a 1 multiplicado por la calidad actual de la instancia. Se llama al
+     * crear la escena, en cada redimensionado y al cambiar quality.
+     *
+     * @private
+     */
+    #applyPixelRatio() {
+        this.#renderer.setPixelRatio(
+            Math.min(window.devicePixelRatio, 1) * this.#quality
+        );
     }
 
 /*    #onWheel = (event) => {
@@ -242,9 +279,14 @@ export default class Visualizer {
      */
     #animate(time) {
 
+        // ---- Medición de tiempos por fase (se volca como medias cada segundo) ----
+        const t0 = performance.now();
+
         // AudioAnalyzer reutiliza sus TypedArrays; se copian sus primeras (fftSize / 2)
         // muestras al buffer persistente de la textura antes de subirlo a GPU.
         this.#audio.update();
+
+        const t1 = performance.now();
 
         const Tam       = this.#audio.fftSize * 0.5;
         const data      = this.#audioTexture.image.data;
@@ -276,10 +318,39 @@ export default class Visualizer {
         this.#uniforms.uEventDuration.value = this.#audio.eventDuration;
         this.#uniforms.uEventTime.value     = this.#audio.eventTime;
 
+        const t2 = performance.now();
+
         // Renderizado
         if (this.#shaderReady) {
             this.#renderer.render(this.#scene, this.#camera);
         }
+
+        const t3 = performance.now();
+
+        // Acumulamos y volcamos medias una vez por segundo para no inundar
+        // la consola. Nota: render() mide la llamada CPU; el trabajo real de
+        // la GPU se refleja indirectamente en el fps.
+        this.#perfAudio  += t1 - t0;
+        this.#perfData   += t2 - t1;
+        this.#perfRender += t3 - t2;
+        this.#perfFrames++;
+
+        if (t3 - this.#perfLastLog >= 1000) {
+            const fps = this.#perfFrames / ((t3 - this.#perfLastLog) * 0.001);
+            console.log(
+                `[perf] fps=${fps.toFixed(1)} ` +
+                `audio=${(this.#perfAudio / this.#perfFrames).toFixed(3)}ms ` +
+                `datos=${(this.#perfData / this.#perfFrames).toFixed(3)}ms ` +
+                `render=${(this.#perfRender / this.#perfFrames).toFixed(3)}ms ` +
+                `totalCPU=${((this.#perfAudio + this.#perfData + this.#perfRender) / this.#perfFrames).toFixed(3)}ms`
+            );
+            this.#perfLastLog = t3;
+            this.#perfAudio  = 0;
+            this.#perfData   = 0;
+            this.#perfRender = 0;
+            this.#perfFrames = 0;
+        }
+
         requestAnimationFrame(this.#animate.bind(this));
     }
 
@@ -383,6 +454,24 @@ export default class Visualizer {
      */
     get shaderIndex() {
         return this.#shaderIndex;
+    }
+
+    /** Fracción de la resolución nativa aplicada al renderer (0.1–1). */
+    get quality() {
+        return this.#quality;
+    }
+
+    /**
+     * Cambia la resolución interna del renderer y la reaplica de inmediato.
+     * Los valores fuera del rango se limitan a él; los no numéricos se ignoran.
+     */
+    set quality(value) {
+        const q = Number(value);
+        if (!Number.isFinite(q)) {
+            return;
+        }
+        this.#quality = Math.max(0.1, Math.min(1, q));
+        this.#applyPixelRatio();
     }
 
 

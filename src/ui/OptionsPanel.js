@@ -20,6 +20,7 @@ export default class OptionsPanel {
     #onRescanPath;
     #onCheckUpdates;
     #onEventDetectionChanged;
+    #onVisualizerQualityChanged;
     #overlay;
     #startupMode;
     #theme;
@@ -27,6 +28,8 @@ export default class OptionsPanel {
     #maximumEvents;
     #eventSensitivity;
     #eventSensitivityValue;
+    #visualizerQuality;
+    #visualizerQualityValue;
     #status;
     #closeButton;
     #saveButton;
@@ -43,13 +46,15 @@ export default class OptionsPanel {
         onMusicPathsChanged,
         onRescanPath = null,
         onCheckUpdates = null,
-        onEventDetectionChanged = null
+        onEventDetectionChanged = null,
+        onVisualizerQualityChanged = null
     ) {
         this.#settings = settings;
         this.#onMusicPathsChanged = onMusicPathsChanged;
         this.#onRescanPath = onRescanPath;
         this.#onCheckUpdates = onCheckUpdates;
         this.#onEventDetectionChanged = onEventDetectionChanged;
+        this.#onVisualizerQualityChanged = onVisualizerQualityChanged;
         this.#overlay = document.getElementById("options-overlay");
         this.#startupMode = document.getElementById("startup-mode");
         this.#theme = document.getElementById("ui-theme");
@@ -58,6 +63,9 @@ export default class OptionsPanel {
         this.#eventSensitivity = document.getElementById("event-sensitivity");
         this.#eventSensitivityValue =
             document.getElementById("event-sensitivity-value");
+        this.#visualizerQuality = document.getElementById("visualizer-quality");
+        this.#visualizerQualityValue =
+            document.getElementById("visualizer-quality-value");
         this.#status = document.getElementById("options-status");
         this.#closeButton = document.getElementById("options-close");
         this.#saveButton = document.getElementById("options-save");
@@ -72,6 +80,8 @@ export default class OptionsPanel {
             !this.#maximumEvents ||
             !this.#eventSensitivity ||
             !this.#eventSensitivityValue ||
+            !this.#visualizerQuality ||
+            !this.#visualizerQualityValue ||
             !this.#status ||
             !this.#closeButton ||
             !this.#saveButton ||
@@ -101,6 +111,10 @@ export default class OptionsPanel {
             this.#eventSensitivityValue.value =
                 `${this.#eventSensitivity.value}%`;
         });
+        this.#visualizerQuality.addEventListener("input", () => {
+            this.#visualizerQualityValue.value =
+                `${this.#visualizerQuality.value}%`;
+        });
         this.#updatesButton.addEventListener(
             "click",
             () => this.#checkForUpdates()
@@ -122,6 +136,10 @@ export default class OptionsPanel {
         this.#eventSensitivity.value = eventDetectionOptions.sensitivity;
         this.#eventSensitivityValue.value =
             `${this.#eventSensitivity.value}%`;
+        this.#visualizerQuality.value =
+            Math.round(this.#settings.visualizerQuality * 100);
+        this.#visualizerQualityValue.value =
+            `${this.#visualizerQuality.value}%`;
         document.documentElement.dataset.theme = this.#settings.theme;
         this.#status.textContent = "";
         this.#closeButton.hidden = required;
@@ -163,6 +181,9 @@ export default class OptionsPanel {
             this.#onEventDetectionChanged?.(
                 this.#settings.eventDetectionOptions
             );
+            this.#settings.visualizerQuality =
+                Number(this.#visualizerQuality.value) / 100;
+            this.#onVisualizerQualityChanged?.();
             this.#settings.startupMode = this.#startupMode.value;
             this.#settings.theme = this.#theme.value;
 
@@ -242,6 +263,7 @@ export default class OptionsPanel {
         this.#eventSeparation.disabled = this.#saving;
         this.#maximumEvents.disabled = this.#saving;
         this.#eventSensitivity.disabled = this.#saving;
+        this.#visualizerQuality.disabled = this.#saving;
         this.#musicPathsPanel.setDisabled(this.#saving);
     }
 }

@@ -231,7 +231,14 @@ export default class Application {
             () => this.#updateManager.checkForUpdates(),
             () => this.audio?.setEventDetectionOptions(
                 this.settings.eventDetectionOptions
-            )
+            ),
+            () => {
+                // El visualizador se crea después del panel al iniciar; el
+                // guard evita aplicar la calidad antes de que exista.
+                if (this.renderer) {
+                    this.renderer.quality = this.settings.visualizerQuality;
+                }
+            }
         );
 
         if (this.settings.musicPaths.length === 0) {
@@ -272,7 +279,8 @@ export default class Application {
         this.renderer = new Visualizer(
             this.audio,
             this.compileShaderPanel,
-            this.settings.shaderIndex
+            this.settings.shaderIndex,
+            this.settings.visualizerQuality
         );
         // El doble clic alterna pantalla completa solo si no ocurrió sobre un
         // control o elemento interactivo de la interfaz.

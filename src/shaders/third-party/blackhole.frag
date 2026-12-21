@@ -48,7 +48,7 @@ uniform float uEventScore;
 #define UNIVERSE_EMERALD_DURATION 20.0
 #define UNIVERSE_MAGMA_DURATION 20.0
 #define UNIVERSE_TRANSITION_FRACTION 0.12
-#define CAMERA_ORBIT_MIN_DISTANCE 5.5
+#define CAMERA_ORBIT_MIN_DISTANCE 8.0
 #define CAMERA_ORBIT_MAX_DISTANCE 22.0
 #define CAMERA_ORBIT_DISTANCE_SPEED 0.12
 #define CAMERA_ORBIT_X_SPEED 0.19
@@ -1413,15 +1413,6 @@ vec4 raymarchDisk(
 
     return o;
 }
-
-// Event cycle:
-// 2 -> Rotation
-// 3 -> Wave
-// 4 -> Flash
-// 5 -> Rotation
-// 6 -> Wave
-// 7 -> Flash
-// ...
 
 float eventCyclePhase()
 {

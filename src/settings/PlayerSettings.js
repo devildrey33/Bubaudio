@@ -88,6 +88,7 @@ export default class PlayerSettings {
     static EVENT_MAX_COUNT_RANGE = [1, 100];
     static EVENT_SENSITIVITY_RANGE = [0, 100];
     static EVENT_SENSITIVITY_VERSION = 1;
+    static VISUALIZER_QUALITY_RANGE = [0.1, 1];
 
     // Esquema base aplicado al iniciar, restablecer o completar ajustes antiguos.
     static DEFAULT_SETTINGS = {
@@ -129,6 +130,8 @@ export default class PlayerSettings {
         carouselEnabled: false,
         // Segundos entre cambios en el carrusel automático.
         carouselIntervalSeconds: 20,
+        // Fracción de la resolución nativa del visualizador (0.1–1).
+        visualizerQuality: 0.75,
         // Equalizador de 10 bandas: estado de activación y ganancias en dB.
         equalizer: {
             enabled: false,
@@ -390,6 +393,18 @@ export default class PlayerSettings {
                 };
                 this.#settings.eventDetectionSensitivityVersion =
                     PlayerSettings.EVENT_SENSITIVITY_VERSION;
+
+                // La resolución del visualizador se limita al rango admitido;
+                // un valor guardado inválido se sustituye por el default.
+                const visualizerQuality = Number(this.#settings.visualizerQuality);
+                if (
+                    !Number.isFinite(visualizerQuality) ||
+                    visualizerQuality < PlayerSettings.VISUALIZER_QUALITY_RANGE[0] ||
+                    visualizerQuality > PlayerSettings.VISUALIZER_QUALITY_RANGE[1]
+                ) {
+                    this.#settings.visualizerQuality =
+                        PlayerSettings.DEFAULT_SETTINGS.visualizerQuality;
+                }
 
                 if (
                     !Number.isInteger(this.#settings.libraryPanelWidth) ||
@@ -792,6 +807,30 @@ export default class PlayerSettings {
 
     set carouselEnabled(value) {
         this.#settings.carouselEnabled = Boolean(value);
+        this.save();
+    }
+
+    /**
+     * Fracción de la resolución nativa del visualizador (0.1–1). El setter
+     * valida el rango y persiste el cambio.
+     */
+    get visualizerQuality() {
+        return this.#settings.visualizerQuality;
+    }
+
+    set visualizerQuality(value) {
+        const q = Number(value);
+        if (
+            !Number.isFinite(q) ||
+            q < PlayerSettings.VISUALIZER_QUALITY_RANGE[0] ||
+            q > PlayerSettings.VISUALIZER_QUALITY_RANGE[1]
+        ) {
+            throw new RangeError(
+                `Resolución del visualizador no válida: ${value}`
+            );
+        }
+
+        this.#settings.visualizerQuality = q;
         this.save();
     }
 

@@ -88,3 +88,41 @@ test("migrates the previous default sensitivity from 5 to 50", () => {
         }
     }
 });
+
+test("persists visualizer quality and replaces invalid stored values", () => {
+    const previousStorage = globalThis.localStorage;
+    const values = new Map();
+    globalThis.localStorage = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value)
+    };
+
+    try {
+        const settings = new PlayerSettings();
+        settings.load();
+        assert.equal(settings.visualizerQuality, 0.75);
+
+        settings.visualizerQuality = 0.5;
+        const reloaded = new PlayerSettings();
+        reloaded.load();
+        assert.equal(reloaded.visualizerQuality, 0.5);
+
+        // Un valor guardado fuera del rango (0.1–1) se sustituye por el default.
+        values.set(PlayerSettings.STORAGE_KEY, JSON.stringify({
+            visualizerQuality: 5
+        }));
+        const sanitized = new PlayerSettings();
+        sanitized.load();
+        assert.equal(sanitized.visualizerQuality, 0.75);
+
+        assert.throws(() => {
+            settings.visualizerQuality = 1.5;
+        }, RangeError);
+    } finally {
+        if (previousStorage === undefined) {
+            delete globalThis.localStorage;
+        } else {
+            globalThis.localStorage = previousStorage;
+        }
+    }
+});

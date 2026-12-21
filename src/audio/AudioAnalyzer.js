@@ -455,7 +455,7 @@ export default class AudioAnalyzer {
             return;
         }
 
-        this.#readAudioFrame();
+        this.#analyser.getByteFrequencyData(this.#fftData);
         this.#analyser.getByteTimeDomainData(this.#timeData);
 
         const volume = this.#computeVolume();
@@ -466,10 +466,23 @@ export default class AudioAnalyzer {
         this.#updateTransientPeaks(musicalBands, previousEnvelopes);
     }
 
-    /** Lee el espectro de frecuencia del frame actual. */
-    #readAudioFrame() {
-        this.#analyser.getByteFrequencyData(this.#fftData);
-    }
+
+    /**
+     * Calcula el promedio de todos los bins del espectro.
+     *
+     * El resultado se normaliza al rango 0-1 a partir de los bytes de
+     * getByteFrequencyData. Incluye todos los bins, no es una medición
+     * calibrada en sonoridad ni un porcentaje de potencia acústica.
+     * Si los bytes son todos cero, el resultado también es cero.
+     */
+    #computeVolume() {
+        let total = 0;
+        for (let i = 0; i < this.#fftData.length; i++) {
+            total += this.#fftData[i];
+        }
+
+        return (total / this.#fftData.length / 255);
+    }    
 
     /** Obtiene las bandas musicales específicas usadas por los visualizadores. */
     #readMusicalBands() {
@@ -552,22 +565,6 @@ export default class AudioAnalyzer {
     }
 
 
-    /**
-     * Calcula el promedio de todos los bins del espectro.
-     *
-     * El resultado se normaliza al rango 0-1 a partir de los bytes de
-     * getByteFrequencyData. Incluye todos los bins, no es una medición
-     * calibrada en sonoridad ni un porcentaje de potencia acústica.
-     * Si los bytes son todos cero, el resultado también es cero.
-     */
-    #computeVolume() {
-        let total = 0;
-        for (let i = 0; i < this.#fftData.length; i++) {
-            total += this.#fftData[i];
-        }
-
-        return (total / this.#fftData.length / 255);
-    }
 
 
     /**
@@ -662,7 +659,7 @@ export default class AudioAnalyzer {
         this.#audioElement.currentTime = seconds;
     }
 
-/**
+    /**
      * Ajusta el volumen de salida y limita el valor al rango admitido.
      * El cambio afecta al elemento de audio, no a las muestras normalizadas
      * que ya se obtuvieron en buffers previos del analizador.
@@ -819,13 +816,13 @@ export default class AudioAnalyzer {
     get fftSize()       { return this.#fftSize; }    
 
     /** Promedio normalizado de todo el espectro de frecuencias. */
-    get volume()                {        return this.#volume;    }
+    get volume()                { return this.#volume; }
 
     //  Buffer de frecuencia actual. Se reutiliza cada frame para evitar
     //  reservar memoria; quien lo lea no debe conservarlo como una instantánea.
-    get spectrum()              {        return this.#fftData;    }
+    get spectrum()              { return this.#fftData; }
     //  Buffer de forma de onda actual, también reutilizado cada frame.
-    get waveform()              {        return this.#timeData;    }
+    get waveform()              { return this.#timeData; }
     //  Estos gets solo se utilizan para el modo DEBUG
     get kick()                  { return this.#kick; }
     get snare()                 { return this.#snare; }

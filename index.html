@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 
 <head>
@@ -213,6 +213,23 @@
                         <option value="dark">Oscuro</option>
                         <option value="light">Luminoso</option>
                     </select>
+                </section>
+                <section class="options-section">
+                    <h3>Visualizador</h3>
+                    <label class="event-sensitivity-label"
+                           for="visualizer-quality">
+                        <span>Resolución del visualizador</span>
+                        <output id="visualizer-quality-value"
+                                for="visualizer-quality">75%</output>
+                    </label>
+                    <input id="visualizer-quality"
+                           type="range"
+                           min="10"
+                           max="100"
+                           step="5"
+                           value="75">
+                    <p>Reduce la resolución interna del shader para ganar
+                       fps en PCs modestos. Se guarda al cerrar las opciones.</p>
                 </section>
                 <section class="options-section">
                     <h3>Detección de eventos</h3>
